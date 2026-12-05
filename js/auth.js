@@ -63,7 +63,7 @@ export class AuthSystem {
                     this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, publicCollection: false, publicCard: false };
                     return;
                 }
-                if (this._registrationPending) return;
+                if (this._registeringEmail && this._registeringEmail === user.email?.toLowerCase()) return;
 
                 try {
                     const seeded = await this.ensureUserProfile(user);
@@ -336,10 +336,10 @@ export class AuthSystem {
         }
     }
 
-    async ensureUserProfile(user) {
+    async ensureUserProfile(user, nickname = '') {
         const preset = this.pickDefaultPreset(user);
         const nextProfile = {
-            displayName: user.displayName || this.getPresetName(preset),
+            displayName: nickname || user.displayName || this.getPresetName(preset),
             photoURL: user.photoURL || preset.photoURL
         };
 
@@ -453,7 +453,7 @@ export class AuthSystem {
                     this.app.showToast(isEn ? 'Passwords do not match!' : '两次输入的密码不一致', 'error');
                     return;
                 }
-                this._registrationPending = true;
+                this._registeringEmail = email.toLowerCase();
                 const cred = await this.runAuthTask(() => createUserWithEmailAndPassword(auth, email, password));
                 this.updateUserNav();
                 this.closeModal();
@@ -465,6 +465,7 @@ export class AuthSystem {
                 );
                 void this.runAuthTask(() => sendEmailVerification(cred.user))
                     .then(() => {
+                        if (auth.currentUser?.uid !== cred.user.uid) return;
                         this.app.showToast(
                             isEn
                                 ? 'Verification email sent'
@@ -473,6 +474,7 @@ export class AuthSystem {
                         );
                     })
                     .catch(() => {
+                        if (auth.currentUser?.uid !== cred.user.uid) return;
                         this.app.showToast(
                             isEn
                                 ? 'Account created. You can resend the verification email later in Account Settings.'
@@ -480,19 +482,14 @@ export class AuthSystem {
                             'info'
                         );
                     });
-                if (username) {
-                    try {
-                        await this.runAuthTask(() => updateProfile(cred.user, { displayName: username }));
-                        if (auth.currentUser?.uid === cred.user.uid) this.updateUserNav();
-                    } catch (error) {
-                        if (auth.currentUser?.uid === cred.user.uid) {
-                            this.app.showToast(
-                                isEn
-                                    ? 'Account created. You can set your nickname in Account Settings.'
-                                    : '账号已创建，可在账户设置里补填昵称。',
-                                'info'
-                            );
-                        }
+                try {
+                    await this.ensureUserProfile(cred.user, username);
+                    if (auth.currentUser?.uid === cred.user.uid) this.updateUserNav();
+                } catch (error) {
+                    if (auth.currentUser?.uid === cred.user.uid) {
+                        this.app.showToast(isEn
+                            ? 'Account created. You can update your profile in Account Settings.'
+                            : '账号已创建，可在账户设置里完善资料。', 'info');
                     }
                 }
             }
@@ -500,7 +497,7 @@ export class AuthSystem {
         } catch (error) {
             this.app.showToast(this.mapError(error), 'error');
         } finally {
-            this._registrationPending = false;
+            this._registeringEmail = null;
             this._authPending = false;
             submitBtn.disabled = false;
             submitBtn.textContent = originalText;
