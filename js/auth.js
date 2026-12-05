@@ -64,6 +64,7 @@ export class AuthSystem {
                     this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, publicCollection: false, publicCard: false };
                     return;
                 }
+                if (this._registeringEmail && this._registeringEmail === user.email?.toLowerCase()) return;
 
                 try {
                     const seeded = await this.ensureUserProfile(user);
@@ -336,10 +337,10 @@ export class AuthSystem {
         }
     }
 
-    async ensureUserProfile(user) {
+    async ensureUserProfile(user, nickname = '') {
         const preset = this.pickDefaultPreset(user);
         const nextProfile = {
-            displayName: user.displayName || this.getPresetName(preset),
+            displayName: nickname || user.displayName || this.getPresetName(preset),
             photoURL: user.photoURL || preset.photoURL
         };
 
@@ -461,8 +462,8 @@ export class AuthSystem {
                 this.app.showToast((isEn ? 'Welcome back, ' : '欢迎回来，') + this.displayName(auth.currentUser), 'success');
                 buttonFeedback.success(isEn ? 'Signed in' : '已登录');
             } else {
+                this._registeringEmail = email.toLowerCase();
                 const cred = await this.runAuthTask(() => createUserWithEmailAndPassword(auth, email, password));
-                if (username) await this.runAuthTask(() => updateProfile(cred.user, { displayName: username }));
                 buttonFeedback.success(isEn ? 'Created' : '已创建');
                 this.updateUserNav();
                 this.closeModal();
@@ -472,29 +473,24 @@ export class AuthSystem {
                         : '注册成功，验证邮件会在后台继续发送。',
                     'success'
                 );
-                void this.runAuthTask(() => sendEmailVerification(cred.user))
-                    .then(() => {
-                        this.app.showToast(
-                            isEn
-                                ? 'Verification email sent'
-                                : '验证邮件已发送',
-                            'success'
-                        );
-                    })
-                    .catch(() => {
-                        this.app.showToast(
-                            isEn
-                                ? 'Account created. You can resend the verification email later in Account Settings.'
-                                : '注册成功。如未收到验证邮件，可稍后在账户设置里重发。',
-                            'info'
-                        );
-                    });
+                void this.sendVerificationEmailAgain(cred.user, true);
+                try {
+                    await this.ensureUserProfile(cred.user, username);
+                    if (auth.currentUser?.uid === cred.user.uid) this.updateUserNav();
+                } catch (error) {
+                    if (auth.currentUser?.uid === cred.user.uid) {
+                        this.app.showToast(isEn
+                            ? 'Account created. You can update your profile in Account Settings.'
+                            : '账号已创建，可在账户设置里完善资料。', 'info');
+                    }
+                }
             }
             if (this.currentTab === 'login') this.closeModal();
         } catch (error) {
             this.app.showToast(this.mapError(error), 'error');
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
         } finally {
+            this._registeringEmail = null;
             this._authPending = false;
         }
     }
@@ -633,37 +629,9 @@ export class AuthSystem {
         status.classList.toggle('error', request?.state === 'error');
         const sendButton = document.getElementById('btn-profile-send-verify');
         const refreshButton = document.getElementById('btn-profile-refresh-verify');
-        const alreadySent = this.hasVerificationBeenSent(this.user);
-        if (sendButton) {
-            sendButton.disabled = !!request?.pending || alreadySent || sendButton.dataset.uiBusy === 'true';
-            if (!request?.pending && alreadySent) {
-                sendButton.textContent = this.app.state.currentLang === 'en' ? 'Email sent' : '邮件已发送';
-            }
-        }
+        if (sendButton) sendButton.disabled = !!request?.pending || sendButton.dataset.uiBusy === 'true';
         if (refreshButton) {
             refreshButton.disabled = !!request?.pending || refreshButton.dataset.uiBusy === 'true';
-        }
-    }
-
-    getVerificationSentKey(user) {
-        return user ? `scent_verification_sent:${user.uid}` : '';
-    }
-
-    hasVerificationBeenSent(user) {
-        if (!user) return false;
-        try {
-            return sessionStorage.getItem(this.getVerificationSentKey(user)) === 'true';
-        } catch (error) {
-            return false;
-        }
-    }
-
-    markVerificationSent(user) {
-        if (!user) return;
-        try {
-            sessionStorage.setItem(this.getVerificationSentKey(user), 'true');
-        } catch (error) {
-            // In-memory request state still prevents another send in this view.
         }
     }
 
@@ -680,15 +648,6 @@ export class AuthSystem {
         if (!user || auth.currentUser !== user || (previousRequest?.user === user && previousRequest.pending)) return;
         const isEn = this.app.state.currentLang === 'en';
         const sending = action === 'send';
-        if (sending && this.hasVerificationBeenSent(user)) {
-            this.verificationRequest = {
-                user,
-                pending: false,
-                message: isEn ? 'A verification email was already sent in this browser session.' : '本次会话已经发送过验证邮件。'
-            };
-            this.renderVerificationFeedback();
-            return;
-        }
         const buttonId = sending ? 'btn-profile-send-verify' : 'btn-profile-refresh-verify';
         const buttonFeedback = beginButtonFeedback(document.getElementById(buttonId), {
             loadingLabel: sending ? (isEn ? 'Sending…' : '发送中…') : (isEn ? 'Checking…' : '检查中…'),
@@ -708,13 +667,12 @@ export class AuthSystem {
         try {
             if (sending) {
                 await this.withAuthTimeout(sendEmailVerification(user));
-                this.markVerificationSent(user);
                 request.message = isEn
                     ? 'Verification email sent. Check your inbox or spam folder, open the link, then check verification status.'
                     : '验证邮件已发送。请查看收件箱或垃圾邮件，打开验证链接后，再刷新验证状态。';
                 request.delivered = true;
                 request.state = 'success';
-                buttonFeedback.success(isEn ? 'Email sent' : '邮件已发送', { keepDisabled: true });
+                buttonFeedback.success(isEn ? 'Email sent' : '邮件已发送');
                 if (auth.currentUser === user) this.app.showToast(request.message, 'success');
             } else {
                 await this.runAuthTask(() => reload(user));

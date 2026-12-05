@@ -131,11 +131,13 @@ class ScentMateApp {
         this.renderPerfumeList();
         if (this.state.currentView === 'card') this.viz.renderCard();
         try {
-            const { collections, version } = await loadPerfumes(user, DEFAULT_PERFUMES, this.auth.getSavedVisibilitySettings());
+            const { collections, version, settings } = await loadPerfumes(user, DEFAULT_PERFUMES);
             if (this.collectionSession !== session) return;
             session.version = version;
+            this.auth.savedVisibilitySettings = { ...settings };
             session.status = 'ready';
             this.setOwnedCollections(collections);
+            session.confirmed = this.captureCollectionState();
         } catch (e) {
             if (this.collectionSession !== session) return;
             session.status = 'error';
@@ -148,28 +150,60 @@ class ScentMateApp {
         if (this.state.currentView === 'profile') this.auth.renderProfileView(true);
     }
 
-    async persist() {
+    captureCollectionState() {
+        return {
+            collections: this.getOwnedCollections(),
+            activeCollectionId: this.state.activeCollectionId
+        };
+    }
+
+    restoreCollectionState(snapshot) {
+        this.setOwnedCollections(snapshot.collections, { activeCollectionId: snapshot.activeCollectionId });
+        this.renderPerfumeList();
+        if (this.state.currentView === 'card') this.viz.renderCard();
+    }
+
+    async persistCollections(nextCollections, { activeCollectionId = this.state.activeCollectionId, successMessage = '' } = {}) {
+        const session = this.collectionSession;
+        this.setOwnedCollections(nextCollections, { activeCollectionId });
+        this.renderPerfumeList();
+        if (this.state.currentView === 'card') this.viz.renderCard();
+
+        if (!await this.persist(nextCollections)) {
+            if (this.collectionSession === session && this.getOwnedCollections() === nextCollections) {
+                this.restoreCollectionState(session.confirmed);
+            }
+            return false;
+        }
+        if (successMessage) this.showToast(successMessage, 'success');
+        return true;
+    }
+
+    async persist(nextCollections = this.getOwnedCollections()) {
         const session = this.collectionSession;
         const user = this.currentUser;
         if (!user || session.status !== 'ready') return false;
-        const collections = this.getOwnedCollections();
+        const snapshot = { collections: nextCollections, activeCollectionId: this.state.activeCollectionId };
         const settings = this.auth.getSavedVisibilitySettings();
+        const isEn = this.state.currentLang === 'en';
+        this.showToast(isEn ? 'Saving to cloud…' : '正在保存到云端…', 'info');
         try {
             const write = session.queue.then(async () => {
                 if (session !== this.collectionSession) return false;
-                session.version = await savePerfumes(user, collections, settings, session.version);
+                session.version = await savePerfumes(user, nextCollections, settings, session.version);
+                if (session !== this.collectionSession) return false;
+                session.confirmed = snapshot;
                 return true;
             });
             session.queue = write.catch(() => {});
             return await write;
         } catch (e) {
             if (session !== this.collectionSession) return false;
-            const isEn = this.state.currentLang === 'en';
             if (e.message === 'collection-conflict') {
                 this.showToast(isEn ? 'Collection changed elsewhere. Reload before saving.' : '收藏已在其他页面更新，请刷新后再保存。', 'error');
                 return false;
             }
-            this.showToast(isEn ? 'Failed to save — check your connection' : '保存失败，请检查网络后重试', 'error');
+            this.showToast(isEn ? 'Not saved to the cloud yet. Please retry.' : '尚未保存到云端，请重试。', 'error');
             return false;
         }
     }
@@ -478,6 +512,9 @@ class ScentMateApp {
         const catEl = document.getElementById('feedback-category');
         const contactEl = document.getElementById('feedback-contact');
         const submitBtn = document.getElementById('btn-feedback-submit');
+        if (submitBtn.disabled) return;
+        const recovery = document.getElementById('feedback-recovery');
+        if (recovery) recovery.hidden = true;
         const title = titleEl.value.trim();
         const description = descEl.value.trim();
         if (title.length < 4 || description.length < 10) {
@@ -506,8 +543,12 @@ class ScentMateApp {
                 })
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                this.showToast(t.error_failed, 'error');
+            if (!response.ok || !data.ok || !Number.isInteger(data.number)) {
+                const status = response.status;
+                const reason = data.code === 'rate_limited' || status === 429
+                    ? (isEn ? 'GitHub is rate limiting feedback.' : 'GitHub 暂时限制了反馈提交频率。')
+                    : ([401, 403].includes(status) ? (isEn ? 'GitHub denied the site permission to create this issue.' : 'GitHub 拒绝了站点创建 Issue 的请求。') : t.error_failed);
+                this.showFeedbackRecovery(reason);
                 buttonFeedback.error(isEn ? 'Retry' : '请重试');
                 return;
             }
@@ -518,9 +559,33 @@ class ScentMateApp {
             contactEl.value = '';
             document.getElementById('feedback-modal').classList.remove('active');
         } catch (error) {
-            this.showToast(t.error_failed, 'error');
+            this.showFeedbackRecovery(isEn ? 'Could not confirm submission. Check existing issues before retrying.' : '未能确认提交结果，请先查看已有 Issue 再重试。');
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
         }
+    }
+
+    showFeedbackRecovery(reason) {
+        let box = document.getElementById('feedback-recovery');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'feedback-recovery';
+            box.setAttribute('role', 'status');
+            box.innerHTML = '<p></p><a target="_blank" rel="noopener noreferrer"></a>';
+            document.getElementById('feedback-form').append(box);
+        }
+        const link = box.querySelector('a');
+        const isEn = this.state.currentLang === 'en';
+        box.querySelector('p').textContent = reason;
+        link.textContent = isEn ? 'Continue on GitHub with this draft' : '带上当前草稿，去 GitHub 提交';
+        const updateDraft = () => {
+            const url = new URL('https://github.com/FenjuFu/ScentMate/issues/new');
+            url.searchParams.set('title', '[反馈] ' + document.getElementById('feedback-title').value.trim());
+            url.searchParams.set('body', document.getElementById('feedback-description').value.trim());
+            link.href = url.href;
+        };
+        updateDraft();
+        link.onclick = updateDraft;
+        box.hidden = false;
     }
 
     getTranslation() {
@@ -868,7 +933,7 @@ class ScentMateApp {
         }));
     }
 
-    createCollectionFolder() {
+    async createCollectionFolder() {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to create a collection' : '请先登录再新建收藏夹')) return;
         const suggested = this.getCollectionDefaultName();
@@ -883,12 +948,16 @@ class ScentMateApp {
             publicCardEnabled: visibilityDefaults.publicCard
         }, visibilityDefaults, this.getOwnedCollections().length + 1);
 
-        this.setOwnedCollections([...this.getOwnedCollections(), collection], { activeCollectionId: collection.id });
-        this.renderPerfumeList();
-        this.persist();
+        await this.persistCollections(
+            [...this.getOwnedCollections(), collection],
+            {
+                activeCollectionId: collection.id,
+                successMessage: isEn ? 'Collection saved to cloud.' : '收藏夹已保存到云端。'
+            }
+        );
     }
 
-    renameActiveCollection() {
+    async renameActiveCollection() {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to rename a collection' : '请先登录再重命名收藏夹')) return;
         const activeCollection = this.getActiveOwnedCollection();
@@ -897,16 +966,17 @@ class ScentMateApp {
         const nextName = prompt(isEn ? 'Rename collection' : '重命名收藏夹', activeCollection.name);
         if (nextName === null) return;
 
-        this.updateActiveCollection((item) => ({
-            ...item,
-            name: nextName.trim() || item.name
-        }));
-        this.renderPerfumeList();
-        if (this.state.currentView === 'card') this.viz.renderCard();
-        this.persist();
+        const activeId = activeCollection.id;
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeId
+            ? { ...item, name: nextName.trim() || item.name, updatedAt: new Date().toISOString() }
+            : item);
+        await this.persistCollections(nextCollections, {
+            activeCollectionId: activeId,
+            successMessage: isEn ? 'Collection name saved to cloud.' : '收藏夹名称已保存到云端。'
+        });
     }
 
-    deleteActiveCollection() {
+    async deleteActiveCollection() {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to delete a collection' : '请先登录再删除收藏夹')) return;
         const collections = this.getOwnedCollections();
@@ -921,25 +991,27 @@ class ScentMateApp {
         if (!confirmed) return;
 
         const remaining = collections.filter(item => item.id !== activeCollection.id);
-        this.setOwnedCollections(remaining, { activeCollectionId: remaining[0]?.id || null });
-        this.renderPerfumeList();
-        if (this.state.currentView === 'card') this.viz.renderCard();
-        this.persist();
+        await this.persistCollections(remaining, {
+            activeCollectionId: remaining[0]?.id || null,
+            successMessage: isEn ? 'Collection deleted from cloud.' : '收藏夹已从云端删除。'
+        });
     }
 
-    toggleActiveCollectionVisibility(field) {
+    async toggleActiveCollectionVisibility(field) {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to change visibility' : '请先登录再设置公开状态')) return;
         const activeCollection = this.getActiveOwnedCollection();
         if (!activeCollection) return;
 
-        this.updateActiveCollection((item) => ({
-            ...item,
-            [field]: !item[field]
-        }));
-        this.renderPerfumeList();
+        const activeId = activeCollection.id;
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeId
+            ? { ...item, [field]: !item[field], updatedAt: new Date().toISOString() }
+            : item);
+        await this.persistCollections(nextCollections, {
+            activeCollectionId: activeId,
+            successMessage: isEn ? 'Visibility saved to cloud.' : '公开设置已保存到云端。'
+        });
         if (this.state.currentView === 'social') this.renderSocial();
-        this.persist();
     }
 
     async generateActiveCollectionIdentity(triggerButton = null) {
@@ -964,7 +1036,10 @@ class ScentMateApp {
         const session = this.collectionSession;
         try {
             const identity = await generateCollectionIdentity(activeCollection, this.state.currentLang);
-            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) return;
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) {
+                buttonFeedback.restore();
+                return;
+            }
             this.updateActiveCollection((item) => ({
                 ...item,
                 name: identity.name,
@@ -989,7 +1064,10 @@ class ScentMateApp {
                 : (isEn ? 'Using fallback identity and music' : 'AI 不可用，已使用回退文案与音乐'), 'success');
             buttonFeedback.success(isEn ? 'Generated' : '已生成');
         } catch (error) {
-            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) return;
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) {
+                buttonFeedback.restore();
+                return;
+            }
             this.showToast(isEn ? 'AI request failed, using fallback identity and music' : 'AI 请求失败，已使用回退文案与音乐', 'info');
             const identity = buildFallbackIdentity(activeCollection, this.state.currentLang);
             this.updateActiveCollection((item) => ({
@@ -1007,7 +1085,10 @@ class ScentMateApp {
             }));
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
-            this.persist();
+            if (!await this.persist()) {
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
+                return;
+            }
             buttonFeedback.success(isEn ? 'Generated' : '已生成');
         } finally {
             this._identityPending = false;
@@ -1044,7 +1125,10 @@ class ScentMateApp {
                 this.state.currentLang
             );
 
-            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) return;
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) {
+                buttonFeedback.restore();
+                return;
+            }
             this.applyMusicPairingToActiveCollection(music);
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
@@ -1062,20 +1146,21 @@ class ScentMateApp {
         }
     }
 
-    deletePerfume(id) {
+    async deletePerfume(id) {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to delete perfumes' : '请先登录再删除香水')) return;
         const t = this.getTranslation();
-        if (confirm(t.collection.delete_confirm)) {
-            const nextPerfumes = this.state.myPerfumes.filter(p => p.id !== id);
-            this.updateActiveCollection((item) => ({
-                ...item,
-                perfumes: nextPerfumes
-            }));
-            this.renderPerfumeList();
-            this.showToast(t.toast.deleted, 'info');
-            this.persist();
-        }
+        if (!confirm(t.collection.delete_confirm)) return;
+        const activeCollection = this.getActiveOwnedCollection();
+        if (!activeCollection) return;
+        const nextPerfumes = activeCollection.perfumes.filter(p => p.id !== id);
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeCollection.id
+            ? { ...item, perfumes: nextPerfumes, updatedAt: new Date().toISOString() }
+            : item);
+        await this.persistCollections(nextCollections, {
+            activeCollectionId: activeCollection.id,
+            successMessage: t.toast.deleted
+        });
     }
 
     openAddModal(id = null) {
@@ -1124,40 +1209,27 @@ class ScentMateApp {
         }
 
         const brand = document.getElementById('input-perfume-brand').value.trim();
-        const previousCollections = JSON.parse(JSON.stringify(this.getOwnedCollections()));
-        const previousActiveId = this.state.activeCollectionId;
 
         const editing = this.state.editingId;
-        if (editing) {
-            const nextPerfumes = this.state.myPerfumes.map((perfume) => (
-                perfume.id === this.state.editingId
-                    ? { ...perfume, name, brand, notes }
-                    : perfume
-            ));
-            this.updateActiveCollection((item) => ({
-                ...item,
-                perfumes: nextPerfumes
-            }));
-        } else {
-            const nextPerfumes = [...this.state.myPerfumes, { id: Date.now(), name, brand, notes }];
-            this.updateActiveCollection((item) => ({
-                ...item,
-                perfumes: nextPerfumes
-            }));
-        }
+        const activeCollection = this.getActiveOwnedCollection();
+        if (!activeCollection) return;
+        const nextPerfumes = editing
+            ? activeCollection.perfumes.map((perfume) => perfume.id === editing
+                ? { ...perfume, name, brand, notes }
+                : perfume)
+            : [...activeCollection.perfumes, { id: Date.now(), name, brand, notes }];
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeCollection.id
+            ? { ...item, perfumes: nextPerfumes, updatedAt: new Date().toISOString() }
+            : item);
 
         const buttonFeedback = beginButtonFeedback(saveButton, {
             loadingLabel: this.state.currentLang === 'en' ? 'Saving…' : '保存中…',
             successLabel: editing ? t.toast.updated : t.toast.saved
         });
-        if (!buttonFeedback) {
-            this.setOwnedCollections(previousCollections, { activeCollectionId: previousActiveId });
-            return;
-        }
+        if (!buttonFeedback) return;
         this._perfumeSavePending = true;
         try {
-            if (!await this.persist()) {
-                this.setOwnedCollections(previousCollections, { activeCollectionId: previousActiveId });
+            if (!await this.persistCollections(nextCollections, { activeCollectionId: activeCollection.id })) {
                 buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
                 return;
             }
