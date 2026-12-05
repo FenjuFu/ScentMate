@@ -890,7 +890,28 @@ main {
 
 /* Card View (Visualization) */
 #view-card { padding: 0; overflow: hidden; display: flex; }
+.card-panel-control {
+    position: relative;
+    flex: none;
+    z-index: 25;
+}
+#card-panel-toggle {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    padding: 8px 14px;
+    border: 1px solid #ddd;
+    border-radius: 20px;
+    background: #fff;
+    color: var(--brand-dark);
+    white-space: nowrap;
+    cursor: pointer;
+}
+#card-panel-toggle:focus-visible { outline: 2px solid var(--brand-orange); }
+.card-sidebar[hidden] { display: none; }
 #viz-container {
+    min-width: 0;
+    min-height: 0;
     flex: 1;
     height: 100%;
     background: var(--brand-bg);
@@ -2028,7 +2049,7 @@ main {
     .hero-subtitle { font-size: 16px; }
     .hero-actions { flex-direction: column; }
     #view-card { flex-direction: column; }
-    .card-sidebar { width: auto; border-right: none; border-bottom: 1px solid #eee; }
+    .card-sidebar { width: auto; max-height: 50%; box-sizing: border-box; flex: none; border-right: none; border-bottom: 1px solid #eee; }
     #view-collection { padding: 20px; }
     .collection-search { width: 140px; }
     .collection-search:focus { width: 160px; }

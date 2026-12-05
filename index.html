@@ -56,7 +56,7 @@
 
     <!-- Card View (Visualization) -->
     <section id="view-card" class="view-section">
-        <div class="card-sidebar">
+        <div class="card-sidebar" id="card-sidebar">
             <h2 class="card-title" id="card-user-title">未命名收藏夹</h2>
             <div class="poetic-quote" id="card-poetic-quote">
                 “气味是无声的诗篇，在记忆的空气中低吟浅唱。”
@@ -118,6 +118,9 @@
             <div style="margin-top: 40px; text-align: center;">
                  <p style="font-size: 12px; color:#999;" data-i18n="card.generated_by">基于你收藏的香水成分生成</p>
             </div>
+        </div>
+        <div class="card-panel-control">
+            <button type="button" id="card-panel-toggle" aria-controls="card-sidebar" aria-expanded="true">收起详情</button>
         </div>
         <div id="viz-container">
             <div class="viz-selection-bar" id="viz-selection-bar" hidden>

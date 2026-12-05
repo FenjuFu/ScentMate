@@ -526,6 +526,7 @@ class ScentMateApp {
     }
 
     updateTexts() {
+        this.viz.updateSidebarToggle();
         const t = this.getTranslation();
         document.querySelectorAll('[data-i18n]').forEach(el => {
             const keys = el.getAttribute('data-i18n').split('.');

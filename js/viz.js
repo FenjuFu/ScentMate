@@ -6,7 +6,22 @@ export class ScentVisualization {
         this.app = app;
         this.selectedNotes = new Set();
         this.selectionNodes = null;
+        this.sidebar = document.getElementById('card-sidebar');
+        this.sidebarToggle = document.getElementById('card-panel-toggle');
+        this.sidebarToggle.addEventListener('click', () => {
+            this.sidebar.hidden = !this.sidebar.hidden;
+            this.updateSidebarToggle();
+        });
         this.bindComboUiOnce();
+    }
+
+    updateSidebarToggle() {
+        const collapsed = this.sidebar.hidden;
+        const isEn = this.app.state.currentLang === 'en';
+        this.sidebarToggle.textContent = collapsed
+            ? (isEn ? 'Show details' : '展开详情')
+            : (isEn ? 'Hide details' : '收起详情');
+        this.sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
     }
 
     bindComboUiOnce() {
@@ -21,6 +36,7 @@ export class ScentVisualization {
     }
 
     renderCard() {
+        this.graphResize?.disconnect();
         if (typeof d3 === 'undefined') {
             document.getElementById('viz-container').innerHTML = '<div style="text-align:center;padding-top:50px;color:red;">Visualization Library (D3.js) failed to load.<br>Please check internet connection.</div>';
             return;
@@ -47,13 +63,18 @@ export class ScentVisualization {
         }
 
         const svg = d3.select("#viz-container").append("svg")
-            .attr("width", width)
-            .attr("height", height)
+            .attr("width", "100%")
+            .attr("height", "100%")
             .call(d3.zoom().on("zoom", (event) => {
                 g.attr("transform", event.transform);
                 d3.select(".tooltip").style("opacity", 0);
-            }))
-            .append("g");
+            }));
+        this.graphResize = new ResizeObserver(() => {
+            const w = container.clientWidth;
+            const h = container.clientHeight;
+            if (w && h) svg.attr("viewBox", `${(width - w) / 2} ${(height - h) / 2} ${w} ${h}`);
+        });
+        this.graphResize.observe(container);
             
         const g = svg.append("g");
 
