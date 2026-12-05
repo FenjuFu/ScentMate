@@ -353,7 +353,10 @@ export class AuthSystem {
     renderAvatarMarkup(photoURL, name, className, fallbackClass) {
         const safeName = this.escapeHtml(name);
         if (photoURL) {
-            return `<img class="${className}" src="${photoURL}" alt="${safeName}" referrerpolicy="no-referrer">`;
+            // Keep the persisted preset value recognizable for existing accounts.
+            const preset = this.getPresetByPhotoURL(photoURL);
+            const src = preset ? `assets/avatars/${preset.id}.webp` : photoURL;
+            return `<img class="${className}" src="${this.escapeHtml(src)}" alt="${safeName}" referrerpolicy="no-referrer">`;
         }
         return `<div class="${fallbackClass}">${this.escapeHtml(this.getInitial(name))}</div>`;
     }
