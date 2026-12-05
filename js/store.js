@@ -202,7 +202,7 @@ export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VIS
 
             if (Array.isArray(data.collections)) {
                 const collections = normalizeCollections(data.collections, visibilitySettings);
-                return { collections, version: collectionVersion(data) };
+                return { collections, version: collectionVersion(data), settings: visibilitySettings };
             }
 
             if (Array.isArray(data.perfumes)) {
@@ -213,20 +213,21 @@ export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VIS
                 const migratedPerfumes = shouldRecoverOwnerDefaults ? defaults : data.perfumes;
                 const collections = createSeedCollections(migratedPerfumes, visibilitySettings);
 
-                return { collections, version: collectionVersion(data) };
+                return { collections, version: collectionVersion(data), settings: visibilitySettings };
             }
         }
 
+        const settings = snap.exists() ? normalizeVisibilitySettings(snap.data()) : defaultSettings;
         const seededCollections = user.email === DEFAULT_COLLECTION_OWNER_EMAIL
-            ? createSeedCollections(defaults, defaultSettings)
-            : createSeedCollections([], defaultSettings);
+            ? createSeedCollections(defaults, settings)
+            : createSeedCollections([], settings);
         if (snap.exists() && (snap.data().collections != null || snap.data().perfumes != null)) {
             throw new Error('invalid-collection-data');
         }
-        return { collections: seededCollections, version: collectionVersion() };
+        return { collections: seededCollections, version: collectionVersion(), settings };
     }
 
-    return { collections: createSeedCollections([], defaultSettings), version: null };
+    return { collections: createSeedCollections([], defaultSettings), version: null, settings: defaultSettings };
 }
 
 export async function loadUserVisibilitySettings(user) {
