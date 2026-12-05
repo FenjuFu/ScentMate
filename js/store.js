@@ -362,8 +362,7 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
             return await getDocs(query(ref, ...cardFilters, ...filters,
                 orderBy('createdAt', 'desc'), limit(maxComments)));
         } catch (error) {
-            // During index rollout, a bounded equality query can still return a complete set.
-            if (error.code !== 'failed-precondition' || !/index/i.test(error.message)) throw error;
+            // A bounded equality read still works while the composite index is being built.
             const snapshot = await getDocs(query(ref, ...cardFilters, ...filters, limit(maxComments + 1)));
             if (snapshot.size > maxComments) throw error;
             return snapshot;
@@ -371,10 +370,11 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
     }
     const requests = [readNewest([where('isHidden', '==', false)])];
     if (currentUid) {
-        requests.push(readNewest([where('isHidden', '==', true), where('authorUid', '==', currentUid)]));
+        requests.push(readNewest([where('isHidden', '==', true), where('authorUid', '==', currentUid)])
+            .catch(() => null));
     }
     const snapshots = await Promise.all(requests);
-    return snapshots.flatMap(snap => snap.docs)
+    return snapshots.filter(Boolean).flatMap(snap => snap.docs)
         .map(item => {
             const data = item.data() || {};
             const reportedBy = Array.isArray(data.reportedBy) ? data.reportedBy : [];
