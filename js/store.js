@@ -1,5 +1,5 @@
 import { db, isFirebaseConfigured } from './firebase-config.js';
-import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
+import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 const LS_KEY = 'scent_collections';
 const LEGACY_LS_KEY = 'scent_perfumes';
@@ -352,14 +352,19 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
     if (!isFirebaseConfigured || !ownerUid || !collectionId) return [];
     try {
         const ref = collection(db, CARD_COMMENTS_COLLECTION);
-        const snap = await getDocs(query(
-            ref,
+        const cardFilters = [
             where('cardOwnerUid', '==', ownerUid),
-            where('collectionId', '==', collectionId),
-            orderBy('createdAt', 'desc'),
-            limit(80)
-        ));
-        return snap.docs
+            where('collectionId', '==', collectionId)
+        ];
+        // Rules require the query itself to exclude other authors' hidden comments.
+        // Equality filters use index merging, avoiding a new compound sort index.
+        const requests = [getDocs(query(ref, ...cardFilters, where('isHidden', '==', false)))];
+        if (currentUid) {
+            requests.push(getDocs(query(ref, ...cardFilters,
+                where('isHidden', '==', true), where('authorUid', '==', currentUid))));
+        }
+        const snapshots = await Promise.all(requests);
+        return snapshots.flatMap(snap => snap.docs)
             .map(item => {
                 const data = item.data() || {};
                 const reportedBy = Array.isArray(data.reportedBy) ? data.reportedBy : [];
@@ -380,7 +385,9 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
                     isAuthor
                 };
             })
-            .filter(Boolean);
+            .filter(Boolean)
+            .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
+            .slice(0, 80);
     } catch (error) {
         return [];
     }
