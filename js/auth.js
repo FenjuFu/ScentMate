@@ -888,13 +888,6 @@ export class AuthSystem {
                 </div>
 
                 <div class="profile-form-card">
-                    <div class="profile-visibility-banner">
-                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Scent Soulmates profile' : '气味相投社区可见性')}</div>
-                        <div class="profile-visibility-banner-badges">
-                            <span class="profile-status-pill${appearsInCommunity ? ' active' : ''}">${this.escapeHtml(communityStatus)}</span>
-                            <span class="profile-status-pill">${this.escapeHtml(this.app.state.currentLang === 'en' ? `${sharedCollections.length} shared · ${privateCollections.length} private` : `${sharedCollections.length} 个已分享 · ${privateCollections.length} 个私密`)}</span>
-                        </div>
-                    </div>
                     <div class="profile-field">
                         <label class="form-label" for="input-profile-name">${this.escapeHtml(t.nickname_label)}</label>
                         <input
@@ -908,6 +901,13 @@ export class AuthSystem {
                     <div class="profile-field">
                         <label class="form-label" for="profile-email-static">${this.escapeHtml(t.email_label)}</label>
                         <div class="profile-email-static" id="profile-email-static">${this.escapeHtml(this.user.email || '-')}</div>
+                    </div>
+                    <div class="profile-visibility-banner">
+                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Scent Soulmates profile' : '气味相投社区可见性')}</div>
+                        <div class="profile-visibility-banner-badges">
+                            <span class="profile-status-pill${appearsInCommunity ? ' active' : ''}">${this.escapeHtml(communityStatus)}</span>
+                            <span class="profile-status-pill">${this.escapeHtml(this.app.state.currentLang === 'en' ? `${sharedCollections.length} shared · ${privateCollections.length} private` : `${sharedCollections.length} 个已分享 · ${privateCollections.length} 个私密`)}</span>
+                        </div>
                     </div>
                     <div class="profile-field">
                         <div class="profile-section-head">
