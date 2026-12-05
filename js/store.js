@@ -356,11 +356,22 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
         where('collectionId', '==', collectionId)
     ];
     // Rules require the query itself to exclude other authors' hidden comments.
-    const newest = [orderBy('createdAt', 'desc'), limit(80)];
-    const requests = [getDocs(query(ref, ...cardFilters, where('isHidden', '==', false), ...newest))];
+    const maxComments = 80;
+    async function readNewest(filters) {
+        try {
+            return await getDocs(query(ref, ...cardFilters, ...filters,
+                orderBy('createdAt', 'desc'), limit(maxComments)));
+        } catch (error) {
+            // During index rollout, a bounded equality query can still return a complete set.
+            if (error.code !== 'failed-precondition' || !/index/i.test(error.message)) throw error;
+            const snapshot = await getDocs(query(ref, ...cardFilters, ...filters, limit(maxComments + 1)));
+            if (snapshot.size > maxComments) throw error;
+            return snapshot;
+        }
+    }
+    const requests = [readNewest([where('isHidden', '==', false)])];
     if (currentUid) {
-        requests.push(getDocs(query(ref, ...cardFilters,
-            where('isHidden', '==', true), where('authorUid', '==', currentUid), ...newest)));
+        requests.push(readNewest([where('isHidden', '==', true), where('authorUid', '==', currentUid)]));
     }
     const snapshots = await Promise.all(requests);
     return snapshots.flatMap(snap => snap.docs)
@@ -386,7 +397,7 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
         })
         .filter(Boolean)
         .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
-        .slice(0, 80);
+        .slice(0, maxComments);
 }
 
 export async function postCardComment(ownerUid, collectionId, currentUser, text, displayName, photoURL = '') {
