@@ -4,6 +4,7 @@ import { ScentVisualization } from './viz.js';
 import { buildFallbackIdentity, generateCollectionIdentity, generateCollectionMusicPairing } from './ai-service.js';
 import { createCollection, loadPerfumes, loadPublicUsers, savePerfumes, loadCardLikes, toggleCardLike, loadCardComments, postCardComment, reportCardComment, deleteCardComment } from './store.js';
 import { askScentAdvisor, lookupPerfumeNotes } from './ai-service.js';
+import { beginButtonFeedback } from './ui-feedback.js';
 import { missingPerfumes, parseInventory } from './recovery.js';
 import { DEFAULT_COLLECTION_OWNER_EMAIL, readLocalRecoverySources } from './store.js';
 
@@ -249,7 +250,7 @@ class ScentMateApp {
         document.getElementById('btn-manage-collection').addEventListener('click', () => this.navigate('collection'));
         document.getElementById('btn-home-card').addEventListener('click', () => this.navigate('card'));
         document.getElementById('btn-add-perfume').addEventListener('click', () => this.openAddModal());
-        document.getElementById('btn-card-change-music')?.addEventListener('click', () => this.refreshActiveCollectionMusic());
+        document.getElementById('btn-card-change-music')?.addEventListener('click', (event) => this.refreshActiveCollectionMusic(event.currentTarget));
 
         const searchInput = document.getElementById('collection-search');
         const unlockSearch = () => {
@@ -392,11 +393,11 @@ class ScentMateApp {
         this.renderAdvisorSuggestions();
 
         const sendBtn = document.getElementById('btn-advisor-send');
-        const originalSendText = sendBtn?.textContent;
-        if (sendBtn) {
-            sendBtn.disabled = true;
-            sendBtn.textContent = t.sending;
-        }
+        const buttonFeedback = beginButtonFeedback(sendBtn, {
+            loadingLabel: t.sending,
+            successLabel: this.state.currentLang === 'en' ? 'Replied' : '已回复'
+        });
+        if (!buttonFeedback) return;
         this._advisorPending = true;
 
         try {
@@ -407,6 +408,7 @@ class ScentMateApp {
                 .map(m => ({ role: m.role, content: m.content }));
             const reply = await askScentAdvisor(messagesForApi, context, this.state.currentLang);
             this.state.advisorHistory[placeholderIndex] = { role: 'assistant', ...reply };
+            buttonFeedback.success(this.state.currentLang === 'en' ? 'Replied' : '已回复');
         } catch (error) {
             console.error('[advisor] request failed', error);
             const isEn = this.state.currentLang === 'en';
@@ -437,12 +439,9 @@ class ScentMateApp {
                 error: true,
                 retryFor: this.state.advisorHistory[placeholderIndex - 1]?.content || ''
             };
+            buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
             this._advisorPending = false;
-            if (sendBtn) {
-                sendBtn.disabled = false;
-                sendBtn.textContent = originalSendText;
-            }
             this.renderAdvisorThread();
         }
     }
@@ -485,9 +484,11 @@ class ScentMateApp {
             this.showToast(t.error_too_short, 'error');
             return;
         }
-        const originalText = submitBtn.textContent;
-        submitBtn.disabled = true;
-        submitBtn.textContent = t.submitting;
+        const buttonFeedback = beginButtonFeedback(submitBtn, {
+            loadingLabel: t.submitting,
+            successLabel: isEn ? 'Sent' : '已提交'
+        });
+        if (!buttonFeedback) return;
         try {
             const submittedBy = this.currentUser
                 ? this.auth.displayName(this.currentUser) + (this.currentUser.email ? ` <${this.currentUser.email}>` : '')
@@ -507,8 +508,10 @@ class ScentMateApp {
             const data = await response.json().catch(() => ({}));
             if (!response.ok) {
                 this.showToast(t.error_failed, 'error');
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
                 return;
             }
+            buttonFeedback.success(isEn ? 'Sent' : '已提交');
             this.showToast(data.number ? t.success_with_link.replace('{0}', data.number) : t.success, 'success');
             titleEl.value = '';
             descEl.value = '';
@@ -516,9 +519,7 @@ class ScentMateApp {
             document.getElementById('feedback-modal').classList.remove('active');
         } catch (error) {
             this.showToast(t.error_failed, 'error');
-        } finally {
-            submitBtn.disabled = false;
-            submitBtn.textContent = originalText;
+            buttonFeedback.error(isEn ? 'Retry' : '请重试');
         }
     }
 
@@ -847,8 +848,8 @@ class ScentMateApp {
         }
         document.getElementById('btn-collection-rename')?.addEventListener('click', () => this.renameActiveCollection());
         document.getElementById('btn-collection-delete')?.addEventListener('click', () => this.deleteActiveCollection());
-        document.getElementById('btn-collection-ai')?.addEventListener('click', () => this.generateActiveCollectionIdentity());
-        document.getElementById('btn-collection-change-music')?.addEventListener('click', () => this.refreshActiveCollectionMusic());
+        document.getElementById('btn-collection-ai')?.addEventListener('click', (event) => this.generateActiveCollectionIdentity(event.currentTarget));
+        document.getElementById('btn-collection-change-music')?.addEventListener('click', (event) => this.refreshActiveCollectionMusic(event.currentTarget));
         document.getElementById('btn-collection-view-card')?.addEventListener('click', () => this.navigate('card'));
         document.getElementById('btn-toggle-public-collection')?.addEventListener('click', () => this.toggleActiveCollectionVisibility('publicCollectionEnabled'));
         document.getElementById('btn-toggle-public-card')?.addEventListener('click', () => this.toggleActiveCollectionVisibility('publicCardEnabled'));
@@ -941,8 +942,9 @@ class ScentMateApp {
         this.persist();
     }
 
-    async generateActiveCollectionIdentity() {
+    async generateActiveCollectionIdentity(triggerButton = null) {
         const isEn = this.state.currentLang === 'en';
+        if (this._identityPending) return;
         if (!this.requireLogin(isEn ? 'Please sign in to use AI naming' : '请先登录再使用 AI 命名')) return;
         const activeCollection = this.getActiveOwnedCollection();
         if (!activeCollection) return;
@@ -952,6 +954,12 @@ class ScentMateApp {
             return;
         }
 
+        const buttonFeedback = beginButtonFeedback(triggerButton || document.getElementById('btn-collection-ai'), {
+            loadingLabel: isEn ? 'Generating…' : '生成中…',
+            successLabel: isEn ? 'Generated' : '已生成'
+        });
+        if (!buttonFeedback) return;
+        this._identityPending = true;
         this.showToast(isEn ? 'Generating collection identity and soundtrack...' : '正在生成收藏夹名字、气味名片与古典音乐...', 'info');
         const session = this.collectionSession;
         try {
@@ -972,10 +980,14 @@ class ScentMateApp {
             }));
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
-            if (!await this.persist()) return;
+            if (!await this.persist()) {
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
+                return;
+            }
             this.showToast(identity.source === 'ai'
                 ? (isEn ? 'AI identity and music generated' : '已生成 AI 收藏夹名、气味名片与古典音乐')
                 : (isEn ? 'Using fallback identity and music' : 'AI 不可用，已使用回退文案与音乐'), 'success');
+            buttonFeedback.success(isEn ? 'Generated' : '已生成');
         } catch (error) {
             if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) return;
             this.showToast(isEn ? 'AI request failed, using fallback identity and music' : 'AI 请求失败，已使用回退文案与音乐', 'info');
@@ -996,12 +1008,16 @@ class ScentMateApp {
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
             this.persist();
+            buttonFeedback.success(isEn ? 'Generated' : '已生成');
+        } finally {
+            this._identityPending = false;
         }
     }
 
-    async refreshActiveCollectionMusic() {
+    async refreshActiveCollectionMusic(triggerButton = null) {
         if (this.getActiveCardProfile()) return;
         const isEn = this.state.currentLang === 'en';
+        if (this._musicRefreshPending) return;
         if (!this.requireLogin(isEn ? 'Please sign in to refresh music' : '请先登录再更换音乐')) return;
 
         const activeCollection = this.getActiveOwnedCollection();
@@ -1013,20 +1029,37 @@ class ScentMateApp {
             return;
         }
 
+        const buttonFeedback = beginButtonFeedback(triggerButton, {
+            loadingLabel: isEn ? 'Matching…' : '匹配中…',
+            successLabel: isEn ? 'Updated' : '已更新'
+        });
+        if (!buttonFeedback) return;
+        this._musicRefreshPending = true;
         this.showToast(t.music_generating, 'info');
         const session = this.collectionSession;
-        const music = await generateCollectionMusicPairing(
-            activeCollection,
-            activeCollection.musicId || '',
-            this.state.currentLang
-        );
+        try {
+            const music = await generateCollectionMusicPairing(
+                activeCollection,
+                activeCollection.musicId || '',
+                this.state.currentLang
+            );
 
-        if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) return;
-        this.applyMusicPairingToActiveCollection(music);
-        this.renderPerfumeList();
-        if (this.state.currentView === 'card') this.viz.renderCard();
-        if (!await this.persist()) return;
-        this.showToast(music.source === 'ai' ? t.music_updated : t.music_fallback, 'success');
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) return;
+            this.applyMusicPairingToActiveCollection(music);
+            this.renderPerfumeList();
+            if (this.state.currentView === 'card') this.viz.renderCard();
+            if (!await this.persist()) {
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
+                return;
+            }
+            this.showToast(music.source === 'ai' ? t.music_updated : t.music_fallback, 'success');
+            buttonFeedback.success(isEn ? 'Updated' : '已更新');
+        } catch (error) {
+            buttonFeedback.error(isEn ? 'Retry' : '请重试');
+            this.showToast(t.music_failed || (isEn ? 'Could not update music. Please retry.' : '更换音乐失败，请重试。'), 'error');
+        } finally {
+            this._musicRefreshPending = false;
+        }
     }
 
     deletePerfume(id) {
@@ -1074,7 +1107,8 @@ class ScentMateApp {
     }
 
     async savePerfume() {
-        if (!this.requireLogin()) return;
+        const saveButton = document.getElementById('btn-save-perfume');
+        if (this._perfumeSavePending || saveButton.disabled || !this.requireLogin()) return;
         const t = this.getTranslation();
         const name = document.getElementById('input-perfume-name').value.trim();
         if (!name) return this.showToast(t.toast.need_name, 'error');
@@ -1090,6 +1124,8 @@ class ScentMateApp {
         }
 
         const brand = document.getElementById('input-perfume-brand').value.trim();
+        const previousCollections = JSON.parse(JSON.stringify(this.getOwnedCollections()));
+        const previousActiveId = this.state.activeCollectionId;
 
         const editing = this.state.editingId;
         if (editing) {
@@ -1110,10 +1146,29 @@ class ScentMateApp {
             }));
         }
 
-        this.state.editingId = null;
-        this.renderPerfumeList();
-        document.getElementById('add-modal').classList.remove('active');
-        if (await this.persist()) this.showToast(editing ? t.toast.updated : t.toast.saved, 'success');
+        const buttonFeedback = beginButtonFeedback(saveButton, {
+            loadingLabel: this.state.currentLang === 'en' ? 'Saving…' : '保存中…',
+            successLabel: editing ? t.toast.updated : t.toast.saved
+        });
+        if (!buttonFeedback) {
+            this.setOwnedCollections(previousCollections, { activeCollectionId: previousActiveId });
+            return;
+        }
+        this._perfumeSavePending = true;
+        try {
+            if (!await this.persist()) {
+                this.setOwnedCollections(previousCollections, { activeCollectionId: previousActiveId });
+                buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
+                return;
+            }
+            this.state.editingId = null;
+            this.renderPerfumeList();
+            document.getElementById('add-modal').classList.remove('active');
+            this.showToast(editing ? t.toast.updated : t.toast.saved, 'success');
+            buttonFeedback.success(editing ? t.toast.updated : t.toast.saved);
+        } finally {
+            this._perfumeSavePending = false;
+        }
     }
 
     // --- Smart Inputs ---
@@ -1210,25 +1265,28 @@ class ScentMateApp {
         }
         if (this._aiLookupPending) return;
         const btn = document.getElementById('btn-ai-lookup-notes');
-        const originalText = btn.textContent;
+        const buttonFeedback = beginButtonFeedback(btn, {
+            loadingLabel: t.ai_lookup_loading,
+            successLabel: this.state.currentLang === 'en' ? 'Recognized' : '已识别'
+        });
+        if (!buttonFeedback) return;
         this._aiLookupPending = true;
-        btn.disabled = true;
-        btn.textContent = t.ai_lookup_loading;
         try {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
             const total = result.top.length + result.middle.length + result.base.length;
             if (total === 0 && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
+                buttonFeedback.error(this.state.currentLang === 'en' ? 'No result' : '未识别');
                 return;
             }
             this.showAiLookupPreview({ originalName: name, originalBrand: brand, result });
+            buttonFeedback.success(this.state.currentLang === 'en' ? 'Recognized' : '已识别');
         } catch (error) {
             console.error('[ai-lookup] failed', error);
             this.showToast(t.ai_lookup_failed, 'error');
+            buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
             this._aiLookupPending = false;
-            btn.disabled = false;
-            btn.textContent = originalText;
         }
     }
 

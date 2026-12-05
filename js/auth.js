@@ -1,5 +1,6 @@
 import { auth, isFirebaseConfigured, AUTH_PROXY_HOST, TOKEN_PROXY_HOST } from './firebase-config.js';
 import { DEFAULT_VISIBILITY_SETTINGS, loadUserVisibilitySettings, saveUserVisibilitySettings } from './store.js';
+import { beginButtonFeedback } from './ui-feedback.js';
 import {
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
@@ -421,7 +422,7 @@ export class AuthSystem {
     }
 
     async handleSubmit() {
-        if (this._authPending) return;
+        if (this._authPending || this._googlePending) return;
         const isEn = this.app.state.currentLang === 'en';
         const email = document.getElementById('auth-email').value.trim();
         const password = document.getElementById('auth-password').value;
@@ -432,28 +433,34 @@ export class AuthSystem {
         }
 
         const submitBtn = document.getElementById('btn-auth-submit');
-        const originalText = submitBtn.textContent;
         const t = this.app.getTranslation().auth;
         const isRegister = this.currentTab !== 'login';
+        const username = isRegister ? document.getElementById('auth-username').value.trim() : '';
+        if (isRegister) {
+            const confirmPwd = document.getElementById('auth-confirm-password').value;
+            if (password !== confirmPwd) {
+                this.app.showToast(isEn ? 'Passwords do not match!' : '两次输入的密码不一致', 'error');
+                return;
+            }
+        }
+        const buttonFeedback = beginButtonFeedback(submitBtn, {
+            loadingLabel: isRegister
+                ? (t.registering || (isEn ? 'Signing up…' : '注册中…'))
+                : (t.logging_in || (isEn ? 'Signing in…' : '登录中…')),
+            successLabel: isRegister ? (isEn ? 'Created' : '已创建') : (isEn ? 'Signed in' : '已登录')
+        });
+        if (!buttonFeedback) return;
         this._authPending = true;
-        submitBtn.disabled = true;
-        submitBtn.textContent = isRegister
-            ? (t.registering || (isEn ? 'Signing up…' : '注册中…'))
-            : (t.logging_in || (isEn ? 'Signing in…' : '登录中…'));
 
         try {
             if (this.currentTab === 'login') {
                 await this.runAuthTask(() => signInWithEmailAndPassword(auth, email, password));
                 this.app.showToast((isEn ? 'Welcome back, ' : '欢迎回来，') + this.displayName(auth.currentUser), 'success');
+                buttonFeedback.success(isEn ? 'Signed in' : '已登录');
             } else {
-                const username = document.getElementById('auth-username').value.trim();
-                const confirmPwd = document.getElementById('auth-confirm-password').value;
-                if (password !== confirmPwd) {
-                    this.app.showToast(isEn ? 'Passwords do not match!' : '两次输入的密码不一致', 'error');
-                    return;
-                }
                 const cred = await this.runAuthTask(() => createUserWithEmailAndPassword(auth, email, password));
                 if (username) await this.runAuthTask(() => updateProfile(cred.user, { displayName: username }));
+                buttonFeedback.success(isEn ? 'Created' : '已创建');
                 this.updateUserNav();
                 this.closeModal();
                 this.app.showToast(
@@ -483,57 +490,98 @@ export class AuthSystem {
             if (this.currentTab === 'login') this.closeModal();
         } catch (error) {
             this.app.showToast(this.mapError(error), 'error');
+            buttonFeedback.error(isEn ? 'Retry' : '请重试');
         } finally {
             this._authPending = false;
-            submitBtn.disabled = false;
-            submitBtn.textContent = originalText;
         }
     }
 
+    setGoogleSignInStatus(message = '') {
+        const status = document.getElementById('google-signin-status');
+        if (!status) return;
+        status.textContent = message;
+        status.hidden = !message;
+    }
+
     async handleGoogle() {
-        if (this._googlePending) return;
+        if (this._googlePending || this._authPending) return;
         const isEn = this.app.state.currentLang === 'en';
-        const ua = navigator.userAgent || '';
-        const isInAppBrowser = /MicroMessenger|WeiBo|QQ\/|MQQBrowser|DingTalk|Alipay/i.test(ua);
+        const browserHelp = isEn
+            ? 'Open this same page in Chrome or Safari, or sign in with email above.'
+            : '请在 Chrome 或 Safari 中打开当前页面，或使用上方的邮箱登录。';
+        const isInAppBrowser = /MicroMessenger|WeiBo|QQ\/|MQQBrowser|DingTalk|Alipay/i.test(navigator.userAgent || '');
         if (isInAppBrowser) {
-            this.app.showToast(isEn
-                ? 'Google sign-in is blocked inside this in-app browser. Please open scent-mate.com in Chrome / Safari and try again.'
-                : '当前内嵌浏览器不支持 Google 登录。请在 Chrome / Safari 等独立浏览器中打开 scent-mate.com 后重试。', 'info');
+            this.setGoogleSignInStatus(browserHelp);
             return;
         }
-        const btn = document.getElementById('btn-google-signin');
+        const button = document.getElementById('btn-google-signin');
+        const buttonFeedback = beginButtonFeedback(button, {
+            loadingLabel: isEn ? 'Connecting…' : '连接中…',
+            successLabel: isEn ? 'Connected' : '已连接'
+        });
+        if (!buttonFeedback) return;
         this._googlePending = true;
-        if (btn) btn.disabled = true;
+        this.setGoogleSignInStatus(isEn
+            ? 'Continue in the Google sign-in window.'
+            : '请在 Google 登录窗口中继续。');
+        const helpTimer = setTimeout(() => {
+            this.setGoogleSignInStatus(isEn
+                ? 'Still waiting for Google. If the window is stuck, close it. ' + browserHelp
+                : '仍在等待 Google 返回。若弹窗卡住，请关闭弹窗。' + browserHelp);
+        }, 15000);
+
         try {
             const provider = new GoogleAuthProvider();
-            await signInWithPopup(auth, provider);
-            this.app.showToast((isEn ? 'Welcome, ' : '欢迎，') + this.displayName(auth.currentUser), 'success');
+            const { user } = await signInWithPopup(auth, provider);
+            this.setGoogleSignInStatus();
+            this.app.showToast((isEn ? 'Welcome, ' : '欢迎，') + this.displayName(user), 'success');
+            buttonFeedback.success(isEn ? 'Connected' : '已连接');
             this.closeModal();
         } catch (error) {
             const code = error && error.code ? error.code : '';
             if (code === 'auth/cancelled-popup-request' || code === 'auth/popup-closed-by-user') {
-                // user-induced cancellation, stay silent
+                this.setGoogleSignInStatus(isEn
+                    ? 'Google sign-in did not complete. You can try again or sign in with email.'
+                    : 'Google 登录未完成。可以重新尝试，或使用上方的邮箱登录。');
+            } else if (code === 'auth/web-storage-unsupported' || code === 'auth/missing-initial-state') {
+                this.setGoogleSignInStatus(browserHelp);
+            } else if (code === 'auth/account-exists-with-different-credential') {
+                this.setGoogleSignInStatus(isEn
+                    ? 'This email already has an account. Sign in using the method you originally used.'
+                    : '这个邮箱已有账号，请用原来的方式登录。');
             } else {
                 this.app.showToast(this.mapError(error), 'error');
             }
+            buttonFeedback.error(isEn ? 'Retry' : '请重试');
         } finally {
+            clearTimeout(helpTimer);
             this._googlePending = false;
-            if (btn) btn.disabled = false;
         }
     }
 
     async handleForgotPassword() {
         const isEn = this.app.state.currentLang === 'en';
+        if (this._resetPasswordPending) return;
         const email = document.getElementById('auth-email').value.trim();
         if (!email) {
             this.app.showToast(isEn ? 'Enter your email first, then tap reset' : '请先填写邮箱再点击找回', 'info');
             return;
         }
+        const buttonFeedback = beginButtonFeedback(document.getElementById('btn-forgot-password'), {
+            loadingLabel: isEn ? 'Sending…' : '发送中…',
+            successLabel: isEn ? 'Sent' : '已发送'
+        });
+        if (!buttonFeedback) return;
+        this._resetPasswordPending = true;
         try {
             await this.runAuthTask(() => sendPasswordResetEmail(auth, email));
             this.app.showToast(isEn ? 'Password reset email sent' : '重置密码邮件已发送，请查收', 'success');
+            buttonFeedback.success(isEn ? 'Sent' : '已发送');
         } catch (error) {
             this.app.showToast(this.mapError(error), 'error');
+            buttonFeedback.error(isEn ? 'Retry' : '请重试');
+        } finally {
+            this._resetPasswordPending = false;
         }
     }
 
@@ -572,29 +620,132 @@ export class AuthSystem {
         this.renderProfileView();
     }
 
-    async refreshVerificationStatus() {
-        const activeUser = auth.currentUser || this.user;
-        if (!activeUser) return;
-
-        await this.runAuthTask(() => reload(activeUser));
-        this.user = auth.currentUser || activeUser;
-        this.app.currentUser = this.user;
-        this.renderProfileView(true);
-        this.updateUserNav();
-        this.app.showToast(this.app.getTranslation().toast.verification_checked, 'info');
+    renderVerificationFeedback() {
+        const request = this.verificationRequest?.user === this.user ? this.verificationRequest : null;
+        const status = document.getElementById('profile-verification-feedback');
+        if (!status) return;
+        status.textContent = request?.message || '';
+        status.hidden = !status.textContent;
+        status.classList.toggle('success', request?.state === 'success');
+        status.classList.toggle('error', request?.state === 'error');
+        const sendButton = document.getElementById('btn-profile-send-verify');
+        const refreshButton = document.getElementById('btn-profile-refresh-verify');
+        const alreadySent = this.hasVerificationBeenSent(this.user);
+        if (sendButton) {
+            sendButton.disabled = !!request?.pending || alreadySent || sendButton.dataset.uiBusy === 'true';
+            if (!request?.pending && alreadySent) {
+                sendButton.textContent = this.app.state.currentLang === 'en' ? 'Email sent' : '邮件已发送';
+            }
+        }
+        if (refreshButton) {
+            refreshButton.disabled = !!request?.pending || refreshButton.dataset.uiBusy === 'true';
+        }
     }
 
-    async sendVerificationEmailAgain() {
-        const activeUser = auth.currentUser || this.user;
-        if (!activeUser) return;
+    getVerificationSentKey(user) {
+        return user ? `scent_verification_sent:${user.uid}` : '';
+    }
 
-        await this.runAuthTask(() => sendEmailVerification(activeUser));
-        this.app.showToast(this.app.getTranslation().toast.verification_sent, 'success');
+    hasVerificationBeenSent(user) {
+        if (!user) return false;
+        try {
+            return sessionStorage.getItem(this.getVerificationSentKey(user)) === 'true';
+        } catch (error) {
+            return false;
+        }
+    }
+
+    markVerificationSent(user) {
+        if (!user) return;
+        try {
+            sessionStorage.setItem(this.getVerificationSentKey(user), 'true');
+        } catch (error) {
+            // In-memory request state still prevents another send in this view.
+        }
+    }
+
+    async refreshVerificationStatus() {
+        await this.runVerificationAction('refresh', auth.currentUser || this.user);
+    }
+
+    async sendVerificationEmailAgain(user = auth.currentUser || this.user, fromRegistration = false) {
+        await this.runVerificationAction('send', user, fromRegistration);
+    }
+
+    async runVerificationAction(action, user, fromRegistration = false) {
+        const previousRequest = this.verificationRequest;
+        if (!user || auth.currentUser !== user || (previousRequest?.user === user && previousRequest.pending)) return;
+        const isEn = this.app.state.currentLang === 'en';
+        const sending = action === 'send';
+        if (sending && this.hasVerificationBeenSent(user)) {
+            this.verificationRequest = {
+                user,
+                pending: false,
+                message: isEn ? 'A verification email was already sent in this browser session.' : '本次会话已经发送过验证邮件。'
+            };
+            this.renderVerificationFeedback();
+            return;
+        }
+        const buttonId = sending ? 'btn-profile-send-verify' : 'btn-profile-refresh-verify';
+        const buttonFeedback = beginButtonFeedback(document.getElementById(buttonId), {
+            loadingLabel: sending ? (isEn ? 'Sending…' : '发送中…') : (isEn ? 'Checking…' : '检查中…'),
+            successLabel: sending ? (isEn ? 'Email sent' : '邮件已发送') : (isEn ? 'Checked' : '已检查')
+        });
+        if (!buttonFeedback) return;
+        const request = {
+            user,
+            pending: true,
+            message: sending
+                ? (isEn ? 'Sending verification email…' : '正在发送验证邮件…')
+                : (isEn ? 'Checking verification status…' : '正在检查验证状态…')
+        };
+        this.verificationRequest = request;
+        this.renderVerificationFeedback();
+
+        try {
+            if (sending) {
+                await this.withAuthTimeout(sendEmailVerification(user));
+                this.markVerificationSent(user);
+                request.message = isEn
+                    ? 'Verification email sent. Check your inbox or spam folder, open the link, then check verification status.'
+                    : '验证邮件已发送。请查看收件箱或垃圾邮件，打开验证链接后，再刷新验证状态。';
+                request.delivered = true;
+                request.state = 'success';
+                buttonFeedback.success(isEn ? 'Email sent' : '邮件已发送', { keepDisabled: true });
+                if (auth.currentUser === user) this.app.showToast(request.message, 'success');
+            } else {
+                await this.runAuthTask(() => reload(user));
+                if (user.emailVerified) await this.withAuthTimeout(user.getIdToken(true));
+                if (auth.currentUser !== user) return;
+                request.message = user.emailVerified
+                    ? (isEn ? 'Your email is verified.' : '邮箱已验证。')
+                    : (isEn ? 'Email is still unverified. Open the link in the email, then check again.' : '邮箱尚未验证。请先打开邮件里的验证链接，再刷新状态。');
+                request.state = user.emailVerified ? 'success' : 'info';
+                this.user = user;
+                this.app.currentUser = user;
+                this.updateUserNav();
+                this.renderProfileView(true);
+                buttonFeedback.success(user.emailVerified ? (isEn ? 'Verified' : '已验证') : (isEn ? 'Checked' : '已检查'));
+            }
+        } catch (error) {
+            request.message = sending
+                ? (isEn ? 'Could not confirm the email was sent. Check your inbox and retry later if needed.' : '暂时无法确认邮件已发送。请先查看收件箱，若没收到可稍后重发。')
+                : (isEn ? 'Could not check verification status. Please try again.' : '暂时无法检查验证状态，请重试。');
+            request.state = 'error';
+            if (error?.code === 'auth/too-many-requests') request.message = this.mapError(error);
+            buttonFeedback.error(isEn ? 'Retry' : '请重试');
+        } finally {
+            request.pending = false;
+            if (auth.currentUser === user) {
+                if (fromRegistration && !request.delivered) this.app.showToast(request.message, 'info');
+                this.renderVerificationFeedback();
+            }
+        }
     }
 
     async changePassword() {
         const activeUser = auth.currentUser || this.user;
-        if (!activeUser) return;
+        if (!activeUser || this._passwordUpdatePending) return;
 
         const t = this.app.getTranslation();
         const nextPassword = document.getElementById('input-profile-password').value;
@@ -609,21 +760,28 @@ export class AuthSystem {
         }
 
         const button = document.getElementById('btn-profile-password-save');
-        if (button) button.disabled = true;
+        const buttonFeedback = beginButtonFeedback(button, {
+            loadingLabel: this.app.state.currentLang === 'en' ? 'Saving…' : '保存中…',
+            successLabel: this.app.state.currentLang === 'en' ? 'Updated' : '已更新'
+        });
+        if (!buttonFeedback) return;
+        this._passwordUpdatePending = true;
         try {
             await this.runAuthTask(() => updatePassword(activeUser, nextPassword));
             document.getElementById('input-profile-password').value = '';
             document.getElementById('input-profile-password-confirm').value = '';
             this.app.showToast(t.toast.password_updated, 'success');
+            buttonFeedback.success(this.app.state.currentLang === 'en' ? 'Updated' : '已更新');
         } catch (error) {
             this.app.showToast(this.mapError(error), 'error');
+            buttonFeedback.error(this.app.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
-            if (button) button.disabled = false;
+            this._passwordUpdatePending = false;
         }
     }
 
     async saveProfile() {
-        if (!this.user || !this.app.requireLogin()) return;
+        if (!this.user || this._profileSavePending || !this.app.requireLogin()) return;
 
         const t = this.app.getTranslation();
         const nickname = (this.profileDraft.nickname || '').trim();
@@ -639,7 +797,13 @@ export class AuthSystem {
             publicCard: !!this.profileDraft.publicCard
         };
         const saveButton = document.getElementById('btn-profile-save');
-        if (saveButton) saveButton.disabled = true;
+        const buttonFeedback = beginButtonFeedback(saveButton, {
+            loadingLabel: this.app.state.currentLang === 'en' ? 'Saving…' : '保存中…',
+            successLabel: t.toast.profile_saved
+        });
+        if (!buttonFeedback) return;
+        this._profileSavePending = true;
+        this.setProfileSaveFeedback(this.app.state.currentLang === 'en' ? 'Saving account settings…' : '正在保存账户设置…');
 
         try {
             await this.runAuthTask(() => updateProfile(activeUser, {
@@ -654,14 +818,26 @@ export class AuthSystem {
             this.syncProfileDraft(this.user, true, this.savedVisibilitySettings);
             this.updateUserNav();
             this.renderProfileView(true);
+            this.setProfileSaveFeedback(t.toast.profile_saved, 'success');
             if (this.app.state.currentView === 'card') this.app.viz.renderCard();
             if (this.app.state.currentView === 'social') this.app.renderSocial();
             this.app.showToast(t.toast.profile_saved, 'success');
+            buttonFeedback.success(t.toast.profile_saved);
         } catch (error) {
             this.app.showToast(this.mapError(error) || t.profile.save_error, 'error');
+            this.setProfileSaveFeedback(this.app.state.currentLang === 'en' ? 'Could not save. Please retry.' : '保存失败，请重试。', 'error');
+            buttonFeedback.error(this.app.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
-            if (saveButton) saveButton.disabled = false;
+            this._profileSavePending = false;
         }
+    }
+
+    setProfileSaveFeedback(message = '', type = '') {
+        const feedback = document.getElementById('profile-save-feedback');
+        if (!feedback) return;
+        feedback.textContent = message;
+        feedback.className = `profile-form-feedback${type ? ` ${type}` : ''}`;
+        feedback.hidden = !message;
     }
 
     renderProfileView(forceSync = false) {
@@ -813,6 +989,7 @@ export class AuthSystem {
                                     ${this.user.emailVerified ? '' : `<button class="btn-secondary" id="btn-profile-send-verify" type="button">${this.escapeHtml(t.verify_send_btn)}</button>`}
                                     <button class="btn-secondary" id="btn-profile-refresh-verify" type="button">${this.escapeHtml(t.verify_refresh_btn)}</button>
                                 </div>
+                                <p id="profile-verification-feedback" class="profile-password-tip" role="status" hidden></p>
                             </div>
                             <div class="profile-security-card">
                                 <div class="profile-security-label">${this.escapeHtml(t.password_title)}</div>
@@ -834,6 +1011,7 @@ export class AuthSystem {
                     <div class="profile-action-row">
                         <button class="btn-secondary" id="btn-profile-logout" type="button">${this.escapeHtml(this.app.getTranslation().auth.logout_btn)}</button>
                         <button class="btn-primary" id="btn-profile-save" type="button">${this.escapeHtml(t.save_btn)}</button>
+                        <p id="profile-save-feedback" class="profile-form-feedback" role="status" hidden></p>
                     </div>
                 </div>
             </div>
@@ -855,22 +1033,9 @@ export class AuthSystem {
         document.getElementById('input-public-card').addEventListener('change', (event) => {
             this.profileDraft = { ...this.profileDraft, publicCard: event.target.checked };
         });
-        if (document.getElementById('btn-profile-send-verify')) {
-            document.getElementById('btn-profile-send-verify').addEventListener('click', async () => {
-                try {
-                    await this.sendVerificationEmailAgain();
-                } catch (error) {
-                    this.app.showToast(this.mapError(error), 'error');
-                }
-            });
-        }
-        document.getElementById('btn-profile-refresh-verify').addEventListener('click', async () => {
-            try {
-                await this.refreshVerificationStatus();
-            } catch (error) {
-                this.app.showToast(this.mapError(error), 'error');
-            }
-        });
+        document.getElementById('btn-profile-send-verify')?.addEventListener('click', () => this.sendVerificationEmailAgain());
+        document.getElementById('btn-profile-refresh-verify').addEventListener('click', () => this.refreshVerificationStatus());
+        this.renderVerificationFeedback();
         document.getElementById('btn-profile-password-save').addEventListener('click', () => this.changePassword());
         document.getElementById('btn-profile-save').addEventListener('click', () => this.saveProfile());
         document.getElementById('btn-profile-logout').addEventListener('click', () => this.logout());
