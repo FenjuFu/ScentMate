@@ -63,7 +63,7 @@ open http://localhost:4321
 | `AI_SEARCH_MODEL` | 联网检索模型，如 OpenAI 的 `gpt-5-search-api` 或 Perplexity 的 `sonar-pro` |
 | `GITHUB_TOKEN` | 用于「意见反馈」自动创建 Issue 的 PAT（`public_repo` 权限即可） |
 
-香水顾问通过联网检索核对品牌和产品，再由默认模型结合收藏夹生成回答，页面展示可点击的来源。仅分析收藏夹风格、场合等问题时直接使用默认模型。顾问需要联网时，检索失败或缺少来源会显示重试提示。「自动识别成分」也支持这组搜索配置。
+香水顾问使用 Spark-X2.6-4B 的讯飞 MaaS 联网搜索，并结合收藏夹生成回答。顾问展示已核对的品牌商品页；已有参考条目可直接引用，新候选需通过受支持官网的商品标题核对。未取得合适来源时会提示补充具体款式或浓度。收藏夹风格分析直接调用默认模型。「自动识别成分」同样使用 Spark-X2.6-4B 和讯飞联网搜索，只填公开资料中有明确层次的香调。旧版客户端仍可使用 `AI_SEARCH_*` 配置。
 
 Firebase 配置写在 [js/firebase-config.js](js/firebase-config.js)。
 

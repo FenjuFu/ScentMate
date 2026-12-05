@@ -1,3 +1,5 @@
+import { ingredientReference, references, verifiedProducts } from '../lib/advisor-sources.js';
+
 function readJsonBody(req) {
     if (!req.body) return {};
     if (typeof req.body === 'string') {
@@ -47,9 +49,11 @@ export default async function handler(req, res) {
 
     const body = readJsonBody(req);
     const wantsSearch = body.search === true;
-    const provider = resolveProvider(wantsSearch);
+    const advisorResearch = body.advisorResearch === true;
+    const sparkLookup = advisorResearch || body.ingredientLookup === true;
+    const provider = resolveProvider(wantsSearch && !sparkLookup);
     const { baseURL, apiKey, model, mode } = provider;
-    if (body.requireSources && (mode !== 'search' || !getEnv('AI_SEARCH_MODEL'))) {
+    if (!advisorResearch && body.requireSources && (mode !== 'search' || !getEnv('AI_SEARCH_MODEL'))) {
         return res.status(503).json({ error: 'Web search is not configured' });
     }
 
@@ -75,6 +79,25 @@ export default async function handler(req, res) {
     }
 
     const upstreamBody = { model, messages };
+    const noteReference = body.ingredientLookup && ingredientReference(body.brand, body.name);
+    if (noteReference) {
+        upstreamBody.messages = [
+            ...messages.slice(0, -1),
+            { role: 'user', content: messages.at(-1).content + '\nVerified brand product page data: ' + JSON.stringify(noteReference) }
+        ];
+    }
+    if (sparkLookup) {
+        upstreamBody.model = 'spark-x2.6-4b';
+        upstreamBody.thinking = { type: 'disabled' };
+        upstreamBody.tools = [{ type: 'web_search', web_search: { enable: true } }];
+    }
+    if (advisorResearch) {
+        const catalog = references.map(({ brand, name, notes }) => ({ brand, name, notes }));
+        upstreamBody.messages = [{
+            role: 'system', content: 'Find real fragrances matching the latest user request. Respect the requested brand and exact variant. For follow-ups resolve the brand from recent turns. Return ONLY a JSON array of at most four objects with brand, name (including concentration), url. You can select relevant entries from this verified list using their exact name and brand and null url. For other products copy a product URL from web search; never compose one. For a requested count, select that many distinct matching entries when available. A request for extra detail about one selection still allows the other matching selections. Do not fill a quota with unrelated products. Return [] if no match. Verified list: ' + JSON.stringify(catalog)
+        }, { role: 'user', content: 'Select verified products for the final question in this transcript. For a question about an earlier recommendation, select that same product. Output a JSON array, even when asked about notes or concentration.\n' + JSON.stringify(messages.filter(m => m.role === 'user' || m.role === 'assistant')) }];
+        upstreamBody.messages[0].content += '\nCollection scent preferences: ' + String(body.preferences || '').slice(0, 300);
+    }
     // Some search-only models (e.g. OpenAI gpt-4o-search-preview) reject the
     // temperature field. Only forward it for the default chat-completions path.
     if (mode === 'default') upstreamBody.temperature = temperature;
@@ -109,6 +132,32 @@ export default async function handler(req, res) {
             });
         }
 
+        if (advisorResearch) {
+            const products = await verifiedProducts(data?.choices?.[0]?.message?.content || '');
+            return res.status(200).json({ products });
+        }
+        if (body.ingredientLookup && data.choices?.[0]?.message) {
+            const message = data.choices[0].message;
+            let parsed;
+            try { parsed = JSON.parse(message.content.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch { /* No usable candidate. */ }
+            const [source] = noteReference ? [noteReference] : await verifiedProducts(JSON.stringify([{
+                brand: parsed?.brand_canonical, name: parsed?.name_canonical, url: parsed?.source_url
+            }]));
+            data.citations = source ? [source.url] : [];
+            if (source?.pyramid) {
+                message.content = JSON.stringify({
+                    brand_canonical: source.brand, name_canonical: source.name,
+                    summary: body.lang === 'en' ? source.notes : source.notesZh,
+                    confidence: 'high', ...source.pyramid
+                });
+            } else if (source?.notes) {
+                const summary = body.lang === 'en' ? 'Published notes (no documented layers): ' + source.notes : '官网列出的香调（未分前中后调）：' + source.notesZh;
+                message.content = JSON.stringify({ brand_canonical: source.brand, name_canonical: source.name, summary, confidence: 'high', top: [], middle: [], base: [] });
+            } else if (!source || parsed?.confidence !== 'high') {
+                // An unordered brand note list cannot substantiate a top/heart/base pyramid.
+                message.content = JSON.stringify({ confidence: 'low', top: [], middle: [], base: [] });
+            }
+        }
         // Pass through Perplexity citations if present so the client can show sources.
         if (Array.isArray(data?.citations) && !data?.choices?.[0]?.citations) {
             try { data.choices[0].citations = data.citations; } catch {}
