@@ -257,15 +257,15 @@ main {
 }
 .profile-visibility-banner {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
     border: 1px solid #f0e4dc;
     background: linear-gradient(180deg, #fff8f3, #fffdfb);
     border-radius: 20px;
     padding: 16px 18px;
-    margin-bottom: 18px;
-    flex-wrap: wrap;
+    margin-top: 24px;
+    margin-bottom: 24px;
 }
 .profile-visibility-banner-title {
     font-size: 14px;
@@ -276,6 +276,11 @@ main {
     display: flex;
     gap: 10px;
     flex-wrap: wrap;
+}
+.profile-visibility-banner-summary {
+    font-size: 13px;
+    line-height: 1.6;
+    color: #8b6b5c;
 }
 .profile-status-pill {
     display: inline-flex;

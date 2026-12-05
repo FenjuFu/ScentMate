@@ -664,6 +664,15 @@ export class AuthSystem {
         }
     }
 
+    getCommunityVisibilityCounts() {
+        const collections = this.app.getOwnedCollections();
+        const shared = collections.filter(item => item.publicCollectionEnabled || item.publicCardEnabled).length;
+        return {
+            shared,
+            private: Math.max(0, collections.length - shared)
+        };
+    }
+
     renderProfileView(forceSync = false) {
         const section = document.getElementById('view-profile');
         if (!section) return;
@@ -680,6 +689,13 @@ export class AuthSystem {
         const nickname = this.profileDraft.nickname || this.displayName(this.user);
         const activePhotoURL = this.getDraftPhotoURL();
         const isCustomAvatar = !!this.profileDraft.customPhotoURL;
+        const communityVisibility = this.getCommunityVisibilityCounts();
+        const communityVisibilityTitle = this.app.state.currentLang === 'en'
+            ? 'Scent Soulmates community visibility'
+            : '气味相投社区可见性';
+        const communityVisibilitySummary = this.app.state.currentLang === 'en'
+            ? `Visible in the community: ${communityVisibility.shared} shared · ${communityVisibility.private} private`
+            : `在社区中可见 ${communityVisibility.shared} 个已分享 · ${communityVisibility.private} 个私密`;
         const visibilityCollectionText = this.profileDraft.publicCollection ? t.visibility_public : t.visibility_private;
         const visibilityCardText = this.profileDraft.publicCard ? t.visibility_public : t.visibility_private;
         const allPerfumes = this.app.getAllOwnedPerfumes();
@@ -723,13 +739,6 @@ export class AuthSystem {
                 </div>
 
                 <div class="profile-form-card">
-                    <div class="profile-visibility-banner">
-                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'New collection default visibility' : '新建收藏夹默认公开设置')}</div>
-                        <div class="profile-visibility-banner-badges">
-                            <span class="profile-status-pill${this.profileDraft.publicCollection ? ' active' : ''}">${this.escapeHtml(t.public_collection_label)}: ${this.escapeHtml(visibilityCollectionText)}</span>
-                            <span class="profile-status-pill${this.profileDraft.publicCard ? ' active' : ''}">${this.escapeHtml(t.public_card_label)}: ${this.escapeHtml(visibilityCardText)}</span>
-                        </div>
-                    </div>
                     <div class="profile-field">
                         <label class="form-label" for="input-profile-name">${this.escapeHtml(t.nickname_label)}</label>
                         <input
@@ -743,6 +752,10 @@ export class AuthSystem {
                     <div class="profile-field">
                         <label class="form-label" for="profile-email-static">${this.escapeHtml(t.email_label)}</label>
                         <div class="profile-email-static" id="profile-email-static">${this.escapeHtml(this.user.email || '-')}</div>
+                    </div>
+                    <div class="profile-visibility-banner">
+                        <div class="profile-visibility-banner-title">${this.escapeHtml(communityVisibilityTitle)}</div>
+                        <div class="profile-visibility-banner-summary">${this.escapeHtml(communityVisibilitySummary)}</div>
                     </div>
                     <div class="profile-field">
                         <div class="profile-section-head">
