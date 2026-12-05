@@ -1675,6 +1675,7 @@ class ScentMateApp {
     }
 
     async handleCardCommentSubmit() {
+        if (this._commentPending) return;
         const profile = this.state.cardProfile;
         const t = this.getTranslation().social_card;
         if (!profile?.uid || !profile?.collectionId) return;
@@ -1689,6 +1690,7 @@ class ScentMateApp {
             this.showToast(t.comment_too_short, 'error');
             return;
         }
+        this._commentPending = true;
         submitBtn.disabled = true;
         try {
             await postCardComment(
@@ -1699,12 +1701,14 @@ class ScentMateApp {
                 this.auth.displayName(this.currentUser),
                 this.currentUser.photoURL || ''
             );
-            input.value = '';
+            if (this.state.cardProfile !== profile) return;
+            if (input.value.trim() === text) input.value = '';
             this.showToast(t.comment_posted, 'success');
             await this.renderCardSocial();
         } catch (error) {
             this.showToast(t.comment_failed, 'error');
         } finally {
+            this._commentPending = false;
             submitBtn.disabled = !this.currentUser?.emailVerified;
         }
     }
