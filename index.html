@@ -283,6 +283,50 @@
     </div>
 </div>
 
+<!-- Collection sharing modal -->
+<div class="modal-overlay" id="sharing-modal" style="z-index: 2050;">
+    <div class="modal-content sharing-modal-content" role="dialog" aria-modal="true" aria-labelledby="sharing-modal-title">
+        <div class="modal-header">
+            <span id="sharing-modal-title">设置公开范围</span>
+            <button type="button" class="modal-close">&times;</button>
+        </div>
+        <p class="sharing-intro" id="sharing-intro">
+            收藏内容始终保存在你的账户中。确认发布后，才会生成其他人可见的社区副本。
+        </p>
+        <div class="sharing-collection-label" id="sharing-collection-label">正在设置</div>
+        <div class="sharing-collection-name" id="sharing-collection-name"></div>
+        <div class="sharing-options" role="radiogroup" aria-label="公开范围">
+            <button type="button" class="sharing-option" data-share-scope="private" role="radio" aria-checked="false">
+                <span class="sharing-option-mark" aria-hidden="true"></span>
+                <span class="sharing-option-copy">
+                    <span class="sharing-option-title">私密</span>
+                    <span class="sharing-option-description">仅自己可见，收藏夹仍会同步到你的账户。</span>
+                </span>
+            </button>
+            <button type="button" class="sharing-option" data-share-scope="card" role="radio" aria-checked="false">
+                <span class="sharing-option-mark" aria-hidden="true"></span>
+                <span class="sharing-option-copy">
+                    <span class="sharing-option-title">仅分享气味名片</span>
+                    <span class="sharing-option-description">展示名片、香味统计和气味关系，不公开完整香水清单。</span>
+                </span>
+            </button>
+            <button type="button" class="sharing-option" data-share-scope="collection" role="radio" aria-checked="false">
+                <span class="sharing-option-mark" aria-hidden="true"></span>
+                <span class="sharing-option-copy">
+                    <span class="sharing-option-title">分享名片和收藏夹</span>
+                    <span class="sharing-option-description">其他人还可以查看完整香水清单。</span>
+                </span>
+            </button>
+        </div>
+        <div class="sharing-preview" id="sharing-preview" role="status"></div>
+        <p class="sharing-warning" id="sharing-community-warning" hidden></p>
+        <div class="modal-footer">
+            <button type="button" class="btn-secondary modal-close" id="btn-sharing-cancel">取消</button>
+            <button type="button" class="btn-primary" id="btn-confirm-sharing">确认发布</button>
+        </div>
+    </div>
+</div>
+
 <!-- Auth Modal (Login/Register) -->
 <div class="modal-overlay" id="login-modal" style="z-index: 2000;">
     <div class="modal-content" style="width: 400px; padding: 40px;">

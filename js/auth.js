@@ -1,5 +1,5 @@
-import { auth, isFirebaseConfigured, AUTH_PROXY_HOST, TOKEN_PROXY_HOST } from './firebase-config.js';
-import { DEFAULT_VISIBILITY_SETTINGS, loadUserVisibilitySettings, saveUserVisibilitySettings } from './store.js';
+import { auth, isFirebaseConfigured, AUTH_PROXY_HOST } from './firebase-config.js';
+import { clearLocal } from './store.js';
 import { beginButtonFeedback } from './ui-feedback.js';
 import {
     createUserWithEmailAndPassword,
@@ -31,8 +31,8 @@ export class AuthSystem {
         this.app = app;
         this.user = null;
         this.currentTab = 'login'; // 'login' or 'register'
-        this.savedVisibilitySettings = { ...DEFAULT_VISIBILITY_SETTINGS };
-        this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, publicCollection: false, publicCard: false };
+        this.communityVisible = false;
+        this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, communityVisible: false };
         this.profilePresets = PROFILE_PRESET_DEFS.map(preset => ({
             ...preset,
             photoURL: this.createAvatarDataUrl(preset)
@@ -49,40 +49,21 @@ export class AuthSystem {
 
         if (isFirebaseConfigured) {
             onAuthStateChanged(auth, async (user) => {
-                // Publish the auth state to the app immediately. The
-                // Firestore-dependent enrichment below (visibility settings,
-                // profile seeding) can be slow — especially when traffic is
-                // routed through a reverse proxy with long-polling — and we
-                // don't want write-action gates like requireLogin() to stay
-                // locked just because Firestore hasn't replied yet.
                 this.user = user;
+                this.communityVisible = false;
+                this.profileDraft.uid = null;
                 this.updateUserNav();
                 this.app.onAuthChanged(user);
 
-                if (!user) {
-                    this.savedVisibilitySettings = { ...DEFAULT_VISIBILITY_SETTINGS };
-                    this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, publicCollection: false, publicCard: false };
-                    return;
-                }
-
+                if (!user || this._registrationPending) return;
+                const session = this.app.accountSession;
                 try {
                     const seeded = await this.ensureUserProfile(user);
-                    const activeUser = user;
-                    const settings = await loadUserVisibilitySettings(activeUser);
-                    if (auth.currentUser?.uid !== user.uid) return;
-                    this.savedVisibilitySettings = settings;
-                    this.syncProfileDraft(activeUser, true, this.savedVisibilitySettings);
-                    this.user = activeUser;
+                    if (session !== this.app.accountSession) return;
                     this.updateUserNav();
-                    if (seeded) {
-                        this.openProfile(true);
-                        this.app.showToast(this.app.getTranslation().toast.profile_seeded, 'info');
-                    }
-                } catch (e) {
-                    // Enrichment failed (likely Firestore unreachable). The
-                    // user is still authenticated and currentUser is set, so
-                    // gates unlock; we just miss the visibility defaults this
-                    // session and fall back to DEFAULT_VISIBILITY_SETTINGS.
+                    if (seeded && this.app.state.currentView === 'profile') this.renderProfileView();
+                } catch (error) {
+                    console.warn('[ScentMate] Could not initialize the profile.', error.code);
                 }
             });
         } else {
@@ -317,11 +298,7 @@ export class AuthSystem {
         return presets[this.hashSeed(user?.uid || user?.email) % presets.length];
     }
 
-    getSavedVisibilitySettings() {
-        return { ...this.savedVisibilitySettings };
-    }
-
-    syncProfileDraft(user = this.user, force = false, visibilitySettings = this.savedVisibilitySettings) {
+    syncProfileDraft(user = this.user, force = false) {
         if (!user) return;
         if (force || this.profileDraft.uid !== user.uid) {
             const preset = this.getPresetByPhotoURL(user.photoURL) || this.pickDefaultPreset(user);
@@ -330,8 +307,7 @@ export class AuthSystem {
                 nickname: this.displayName(user),
                 presetId: this.getPresetByPhotoURL(user.photoURL) ? preset.id : null,
                 customPhotoURL: this.getPresetByPhotoURL(user.photoURL) ? null : (user.photoURL || null),
-                publicCollection: !!visibilitySettings.publicCollection,
-                publicCard: !!visibilitySettings.publicCard
+                communityVisible: this.app.communityVisible
             };
         }
     }
@@ -461,47 +437,43 @@ export class AuthSystem {
                 this.app.showToast((isEn ? 'Welcome back, ' : '欢迎回来，') + this.displayName(auth.currentUser), 'success');
                 buttonFeedback.success(isEn ? 'Signed in' : '已登录');
             } else {
-                const cred = await this.runAuthTask(() => createUserWithEmailAndPassword(auth, email, password));
-                if (username) await this.runAuthTask(() => updateProfile(cred.user, { displayName: username }));
+                this._registrationPending = true;
+                const { user } = await createUserWithEmailAndPassword(auth, email, password);
                 buttonFeedback.success(isEn ? 'Created' : '已创建');
-                this.updateUserNav();
                 this.closeModal();
-                this.app.showToast(
-                    isEn
-                        ? 'Account created. Verification email will continue in the background.'
-                        : '注册成功，验证邮件会在后台继续发送。',
-                    'success'
-                );
-                void this.runAuthTask(() => sendEmailVerification(cred.user))
-                    .then(() => {
-                        this.app.showToast(
-                            isEn
-                                ? 'Verification email sent'
-                                : '验证邮件已发送',
-                            'success'
-                        );
-                    })
-                    .catch(() => {
-                        this.app.showToast(
-                            isEn
-                                ? 'Account created. You can resend the verification email later in Account Settings.'
-                                : '注册成功。如未收到验证邮件，可稍后在账户设置里重发。',
-                            'info'
-                        );
+                this.app.showToast(isEn ? 'Account created. Sending verification email…' : '账号已创建，正在发送验证邮件…', 'success');
+                void this.sendVerificationEmailAgain(user, true);
+
+                const preset = this.pickDefaultPreset(user);
+                try {
+                    await updateProfile(user, {
+                        displayName: username || this.getPresetName(preset),
+                        photoURL: preset.photoURL
                     });
+                    if (auth.currentUser === user) {
+                        this.updateUserNav();
+                        if (this.app.state.currentView === 'profile') this.renderProfileView(true);
+                    }
+                } catch (error) {
+                    if (auth.currentUser === user) {
+                        this.app.showToast(isEn
+                            ? 'Account created. You can set your nickname in Account Settings.'
+                            : '账号已创建，可在账户设置里补填昵称。', 'info');
+                    }
+                }
             }
-            if (this.currentTab === 'login') this.closeModal();
+            if (!isRegister) this.closeModal();
         } catch (error) {
             this.app.showToast(this.mapError(error), 'error');
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
         } finally {
+            this._registrationPending = false;
             this._authPending = false;
         }
     }
 
     setGoogleSignInStatus(message = '') {
         const status = document.getElementById('google-signin-status');
-        if (!status) return;
         status.textContent = message;
         status.hidden = !message;
     }
@@ -517,6 +489,7 @@ export class AuthSystem {
             this.setGoogleSignInStatus(browserHelp);
             return;
         }
+
         const button = document.getElementById('btn-google-signin');
         const buttonFeedback = beginButtonFeedback(button, {
             loadingLabel: isEn ? 'Connecting…' : '连接中…',
@@ -534,26 +507,30 @@ export class AuthSystem {
         }, 15000);
 
         try {
-            const provider = new GoogleAuthProvider();
-            const { user } = await signInWithPopup(auth, provider);
+            const { user } = await signInWithPopup(auth, new GoogleAuthProvider());
             this.setGoogleSignInStatus();
             this.app.showToast((isEn ? 'Welcome, ' : '欢迎，') + this.displayName(user), 'success');
             buttonFeedback.success(isEn ? 'Connected' : '已连接');
             this.closeModal();
         } catch (error) {
-            const code = error && error.code ? error.code : '';
-            if (code === 'auth/cancelled-popup-request' || code === 'auth/popup-closed-by-user') {
-                this.setGoogleSignInStatus(isEn
-                    ? 'Google sign-in did not complete. You can try again or sign in with email.'
-                    : 'Google 登录未完成。可以重新尝试，或使用上方的邮箱登录。');
-            } else if (code === 'auth/web-storage-unsupported' || code === 'auth/missing-initial-state') {
-                this.setGoogleSignInStatus(browserHelp);
-            } else if (code === 'auth/account-exists-with-different-credential') {
-                this.setGoogleSignInStatus(isEn
-                    ? 'This email already has an account. Sign in using the method you originally used.'
-                    : '这个邮箱已有账号，请用原来的方式登录。');
-            } else {
-                this.app.showToast(this.mapError(error), 'error');
+            switch (error?.code) {
+                case 'auth/popup-closed-by-user':
+                case 'auth/cancelled-popup-request':
+                    this.setGoogleSignInStatus(isEn
+                        ? 'Google sign-in did not complete. You can try again or sign in with email.'
+                        : 'Google 登录未完成。可以重新尝试，或使用上方的邮箱登录。');
+                    break;
+                case 'auth/web-storage-unsupported':
+                case 'auth/missing-initial-state':
+                    this.setGoogleSignInStatus(browserHelp);
+                    break;
+                case 'auth/account-exists-with-different-credential':
+                    this.setGoogleSignInStatus(isEn
+                        ? 'This email already has an account. Sign in using the method you originally used.'
+                        : '这个邮箱已有账号，请用原来的方式登录。');
+                    break;
+                default:
+                    this.setGoogleSignInStatus(this.mapError(error));
             }
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
         } finally {
@@ -668,10 +645,10 @@ export class AuthSystem {
     }
 
     async refreshVerificationStatus() {
-        await this.runVerificationAction('refresh', auth.currentUser || this.user);
+        await this.runVerificationAction('refresh', auth.currentUser);
     }
 
-    async sendVerificationEmailAgain(user = auth.currentUser || this.user, fromRegistration = false) {
+    async sendVerificationEmailAgain(user = auth.currentUser, fromRegistration = false) {
         await this.runVerificationAction('send', user, fromRegistration);
     }
 
@@ -707,6 +684,7 @@ export class AuthSystem {
 
         try {
             if (sending) {
+                // A timed-out send may have reached Firebase, so wait for an explicit retry.
                 await this.withAuthTimeout(sendEmailVerification(user));
                 this.markVerificationSent(user);
                 request.message = isEn
@@ -719,15 +697,10 @@ export class AuthSystem {
             } else {
                 await this.runAuthTask(() => reload(user));
                 if (user.emailVerified) await this.withAuthTimeout(user.getIdToken(true));
-                if (auth.currentUser !== user) return;
                 request.message = user.emailVerified
                     ? (isEn ? 'Your email is verified.' : '邮箱已验证。')
                     : (isEn ? 'Email is still unverified. Open the link in the email, then check again.' : '邮箱尚未验证。请先打开邮件里的验证链接，再刷新状态。');
                 request.state = user.emailVerified ? 'success' : 'info';
-                this.user = user;
-                this.app.currentUser = user;
-                this.updateUserNav();
-                this.renderProfileView(true);
                 buttonFeedback.success(user.emailVerified ? (isEn ? 'Verified' : '已验证') : (isEn ? 'Checked' : '已检查'));
             }
         } catch (error) {
@@ -741,6 +714,7 @@ export class AuthSystem {
             request.pending = false;
             if (auth.currentUser === user) {
                 if (fromRegistration && !request.delivered) this.app.showToast(request.message, 'info');
+                if (!sending && this.app.state.currentView === 'profile') this.renderProfileView();
                 this.renderVerificationFeedback();
             }
         }
@@ -786,6 +760,8 @@ export class AuthSystem {
     async saveProfile() {
         if (!this.user || this._profileSavePending || !this.app.requireLogin()) return;
 
+        const session = this.app.accountSession;
+        const collections = this.app.getOwnedCollections();
         const t = this.app.getTranslation();
         const nickname = (this.profileDraft.nickname || '').trim();
         if (!nickname) {
@@ -795,10 +771,7 @@ export class AuthSystem {
 
         const photoURL = this.getDraftPhotoURL();
         const activeUser = auth.currentUser || this.user;
-        const visibilitySettings = {
-            publicCollection: !!this.profileDraft.publicCollection,
-            publicCard: !!this.profileDraft.publicCard
-        };
+        const communityVisible = !!this.profileDraft.communityVisible;
         const saveButton = document.getElementById('btn-profile-save');
         const buttonFeedback = beginButtonFeedback(saveButton, {
             loadingLabel: this.app.state.currentLang === 'en' ? 'Saving…' : '保存中…',
@@ -813,12 +786,15 @@ export class AuthSystem {
                 displayName: nickname,
                 photoURL
             }));
-            if (auth.currentUser?.uid !== activeUser.uid) return;
-            this.savedVisibilitySettings = await saveUserVisibilitySettings(activeUser, visibilitySettings);
-            if (auth.currentUser?.uid !== activeUser.uid) return;
-            this.user = auth.currentUser || activeUser;
+            if (session !== this.app.accountSession) return;
+            const saved = await this.app.persist(collections, { communityVisible, syncPublic: true, silent: true });
+            if (!saved || session !== this.app.accountSession) {
+                throw new Error('profile-save-failed');
+            }
+            this.communityVisible = communityVisible;
+            this.user = activeUser;
             this.app.currentUser = this.user;
-            this.syncProfileDraft(this.user, true, this.savedVisibilitySettings);
+            this.syncProfileDraft(this.user, true);
             this.updateUserNav();
             this.renderProfileView(true);
             this.setProfileSaveFeedback(t.toast.profile_saved, 'success');
@@ -827,7 +803,10 @@ export class AuthSystem {
             this.app.showToast(t.toast.profile_saved, 'success');
             buttonFeedback.success(t.toast.profile_saved);
         } catch (error) {
-            this.app.showToast(this.mapError(error) || t.profile.save_error, 'error');
+            const message = error?.message === 'profile-save-failed'
+                ? t.profile.save_error
+                : (this.mapError(error) || t.profile.save_error);
+            this.app.showToast(message, 'error');
             this.setProfileSaveFeedback(this.app.state.currentLang === 'en' ? 'Could not save. Please retry.' : '保存失败，请重试。', 'error');
             buttonFeedback.error(this.app.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
@@ -859,8 +838,15 @@ export class AuthSystem {
         const nickname = this.profileDraft.nickname || this.displayName(this.user);
         const activePhotoURL = this.getDraftPhotoURL();
         const isCustomAvatar = !!this.profileDraft.customPhotoURL;
-        const visibilityCollectionText = this.profileDraft.publicCollection ? t.visibility_public : t.visibility_private;
-        const visibilityCardText = this.profileDraft.publicCard ? t.visibility_public : t.visibility_private;
+        const sharedCollections = this.app.getOwnedCollections().filter(item => item.shareScope !== 'private');
+        const privateCollections = this.app.getOwnedCollections().filter(item => item.shareScope === 'private');
+        const visibleInCommunity = !!this.profileDraft.communityVisible;
+        const appearsInCommunity = visibleInCommunity && sharedCollections.length > 0;
+        const communityStatus = !visibleInCommunity
+            ? (this.app.state.currentLang === 'en' ? 'Community profile hidden' : '社区主页已隐藏')
+            : (sharedCollections.length > 0
+                ? (this.app.state.currentLang === 'en' ? 'Visible in community' : '在社区中可见')
+                : (this.app.state.currentLang === 'en' ? 'No collection shared yet' : '尚无已分享收藏夹'));
         const allPerfumes = this.app.getAllOwnedPerfumes();
         const uniqueNotes = new Set();
         allPerfumes.forEach(perfume => {
@@ -903,10 +889,10 @@ export class AuthSystem {
 
                 <div class="profile-form-card">
                     <div class="profile-visibility-banner">
-                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'New collection default visibility' : '新建收藏夹默认公开设置')}</div>
+                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Scent Soulmates profile' : '气味相投社区可见性')}</div>
                         <div class="profile-visibility-banner-badges">
-                            <span class="profile-status-pill${this.profileDraft.publicCollection ? ' active' : ''}">${this.escapeHtml(t.public_collection_label)}: ${this.escapeHtml(visibilityCollectionText)}</span>
-                            <span class="profile-status-pill${this.profileDraft.publicCard ? ' active' : ''}">${this.escapeHtml(t.public_card_label)}: ${this.escapeHtml(visibilityCardText)}</span>
+                            <span class="profile-status-pill${appearsInCommunity ? ' active' : ''}">${this.escapeHtml(communityStatus)}</span>
+                            <span class="profile-status-pill">${this.escapeHtml(this.app.state.currentLang === 'en' ? `${sharedCollections.length} shared · ${privateCollections.length} private` : `${sharedCollections.length} 个已分享 · ${privateCollections.length} 个私密`)}</span>
                         </div>
                     </div>
                     <div class="profile-field">
@@ -954,28 +940,23 @@ export class AuthSystem {
                     <div class="profile-field">
                         <div class="profile-section-head">
                             <div>
-                                <div class="profile-section-title">${this.escapeHtml(t.visibility_title)}</div>
-                                <div class="profile-section-hint">${this.escapeHtml(t.visibility_hint)}</div>
+                                <div class="profile-section-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Community visibility' : '社区可见性')}</div>
+                                <div class="profile-section-hint">${this.escapeHtml(this.app.state.currentLang === 'en'
+                                    ? 'This switch controls whether your community profile can appear in Scent Soulmates. Each collection has its own sharing range.'
+                                    : '这个总开关决定你能否在「气味相投」中被找到。每个收藏夹单独设置分享范围，私密收藏始终保存在账户中。')}</div>
                             </div>
                         </div>
-                        <div class="profile-visibility-grid">
-                            <label class="profile-toggle-card">
-                                <div class="profile-toggle-copy">
-                                    <div class="profile-toggle-title">${this.escapeHtml(t.public_collection_label)}</div>
-                                    <div class="profile-toggle-hint">${this.escapeHtml(t.public_collection_hint)}</div>
-                                </div>
-                                <input type="checkbox" class="profile-toggle-input" id="input-public-collection"${this.profileDraft.publicCollection ? ' checked' : ''}>
-                                <span class="profile-toggle-slider"></span>
-                            </label>
-                            <label class="profile-toggle-card">
-                                <div class="profile-toggle-copy">
-                                    <div class="profile-toggle-title">${this.escapeHtml(t.public_card_label)}</div>
-                                    <div class="profile-toggle-hint">${this.escapeHtml(t.public_card_hint)}</div>
-                                </div>
-                                <input type="checkbox" class="profile-toggle-input" id="input-public-card"${this.profileDraft.publicCard ? ' checked' : ''}>
-                                <span class="profile-toggle-slider"></span>
-                            </label>
-                        </div>
+                        <label class="profile-toggle-card">
+                            <div class="profile-toggle-copy">
+                                <div class="profile-toggle-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Allow others to find me' : '允许在「气味相投」中被找到')}</div>
+                                <div class="profile-toggle-hint">${this.escapeHtml(this.app.state.currentLang === 'en'
+                                    ? 'Off hides your profile and all shared collections from the community. Your collections remain saved.'
+                                    : '关闭后你的主页和已分享收藏夹都不会出现在社区，数据仍保存在账户中。')}</div>
+                            </div>
+                            <input type="checkbox" class="profile-toggle-input" id="input-community-visible"${visibleInCommunity ? ' checked' : ''}>
+                            <span class="profile-toggle-slider"></span>
+                        </label>
+                        <button class="btn-secondary" id="btn-profile-manage-sharing" type="button" style="margin-top: 12px;">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Manage collection sharing' : '管理收藏夹分享范围')}</button>
                     </div>
                     <div class="profile-field">
                         <div class="profile-section-head">
@@ -1030,12 +1011,10 @@ export class AuthSystem {
         });
         document.getElementById('input-profile-avatar-file').addEventListener('change', (event) => this.handleCustomAvatarChange(event));
         document.getElementById('btn-profile-random').addEventListener('click', () => this.randomizeProfileDraft());
-        document.getElementById('input-public-collection').addEventListener('change', (event) => {
-            this.profileDraft = { ...this.profileDraft, publicCollection: event.target.checked };
+        document.getElementById('input-community-visible').addEventListener('change', (event) => {
+            this.profileDraft = { ...this.profileDraft, communityVisible: event.target.checked };
         });
-        document.getElementById('input-public-card').addEventListener('change', (event) => {
-            this.profileDraft = { ...this.profileDraft, publicCard: event.target.checked };
-        });
+        document.getElementById('btn-profile-manage-sharing').addEventListener('click', () => this.app.navigate('collection'));
         document.getElementById('btn-profile-send-verify')?.addEventListener('click', () => this.sendVerificationEmailAgain());
         document.getElementById('btn-profile-refresh-verify').addEventListener('click', () => this.refreshVerificationStatus());
         this.renderVerificationFeedback();
@@ -1049,9 +1028,9 @@ export class AuthSystem {
         const code = error && error.code ? error.code : '';
         const zh = {
             'auth/invalid-email': '邮箱格式不正确',
-            'auth/user-not-found': '该邮箱尚未注册',
-            'auth/wrong-password': '密码错误',
-            'auth/invalid-credential': '邮箱或密码错误',
+            'auth/user-not-found': '邮箱或密码不正确',
+            'auth/wrong-password': '邮箱或密码不正确',
+            'auth/invalid-credential': '邮箱或密码不正确',
             'auth/email-already-in-use': '该邮箱已被注册',
             'auth/weak-password': '密码强度不够（至少 6 位）',
             'auth/too-many-requests': '尝试过于频繁，请稍后再试',
@@ -1062,13 +1041,13 @@ export class AuthSystem {
             'auth/unauthorized-domain': '当前域名未加入 Firebase 授权域名列表',
             'auth/requires-recent-login': '出于安全考虑，请重新登录后再执行此操作',
             'auth/timeout': '请求超时，请重试；移动网络下首次认证可能更慢',
-            'permission-denied': 'Firestore 权限不足：大概率是公开资料规则还没部署',
+            'permission-denied': 'Firestore 权限不足，请检查 Firebase 项目中的安全规则',
             'unavailable': 'Firestore 服务暂时不可用，请稍后重试'
         };
         const en = {
             'auth/invalid-email': 'Invalid email format',
-            'auth/user-not-found': 'Email not registered',
-            'auth/wrong-password': 'Incorrect password',
+            'auth/user-not-found': 'Incorrect email or password',
+            'auth/wrong-password': 'Incorrect email or password',
             'auth/invalid-credential': 'Incorrect email or password',
             'auth/email-already-in-use': 'Email already in use',
             'auth/weak-password': 'Password too weak (min 6 chars)',
@@ -1080,7 +1059,7 @@ export class AuthSystem {
             'auth/unauthorized-domain': 'This domain is not in the Firebase authorized list',
             'auth/requires-recent-login': 'For security, please sign in again before doing this',
             'auth/timeout': 'Request timed out. Please retry; first auth requests can be slower on mobile networks',
-            'permission-denied': 'Firestore permission denied: public profile rules are likely not deployed yet',
+            'permission-denied': 'Firestore permission denied. Check the Firebase project security rules.',
             'unavailable': 'Firestore is temporarily unavailable, please try again'
         };
         const map = isEn ? en : zh;
