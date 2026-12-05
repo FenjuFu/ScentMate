@@ -1575,6 +1575,8 @@ class ScentMateApp {
     }
 
     async renderCardSocial() {
+        const requestId = (this._cardSocialRequestId || 0) + 1;
+        this._cardSocialRequestId = requestId;
         this.bindCardSocialOnce();
         const block = document.getElementById('card-social');
         const profile = this.state.cardProfile;
@@ -1610,14 +1612,36 @@ class ScentMateApp {
         }
 
         const currentUid = this.currentUser?.uid || null;
-        const [likeState, comments] = await Promise.all([
+        const isCurrentRequest = () => requestId === this._cardSocialRequestId &&
+            this.state.cardProfile === profile && (this.currentUser?.uid || null) === currentUid;
+        const isEn = this.state.currentLang === 'en';
+        commentsCount.textContent = '…';
+        commentsList.textContent = isEn ? 'Loading comments…' : '正在加载留言…';
+        likeCount.textContent = '…';
+        likeBtn.removeAttribute('aria-pressed');
+        const [likeState, commentResult] = await Promise.allSettled([
             loadCardLikes(profile.uid, profile.collectionId, currentUid),
             loadCardComments(profile.uid, profile.collectionId, currentUid)
         ]);
-
-        likeCount.textContent = String(likeState.count || 0);
-        likeBtn.setAttribute('aria-pressed', likeState.likedByMe ? 'true' : 'false');
-
+        if (!isCurrentRequest()) return;
+        if (likeState.status === 'fulfilled') {
+            likeCount.textContent = String(likeState.value.count || 0);
+            likeBtn.setAttribute('aria-pressed', likeState.value.likedByMe ? 'true' : 'false');
+        } else {
+            likeCount.textContent = '—';
+        }
+        if (commentResult.status === 'rejected') {
+            commentsCount.textContent = '—';
+            commentsList.textContent = isEn ? 'Comments could not load. ' : '留言加载失败。';
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn-secondary';
+            retry.textContent = isEn ? 'Retry' : '重试';
+            retry.addEventListener('click', () => this.renderCardSocial());
+            commentsList.appendChild(retry);
+            return;
+        }
+        const comments = commentResult.value;
         commentsCount.textContent = String(comments.length || 0);
         if (comments.length === 0) {
             commentsList.innerHTML = `<div class="card-comments-empty">${this.escapeHtml(t.comments_empty)}</div>`;
