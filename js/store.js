@@ -109,6 +109,18 @@ function collectUniqueNotes(perfumes = []) {
     return Array.from(notes);
 }
 
+function publicCardPerfume(perfume) {
+    const notes = perfume?.notes || {};
+    return {
+        name: String(perfume?.name || ''),
+        notes: {
+            top: Array.isArray(notes.top) ? cloneValue(notes.top) : [],
+            middle: Array.isArray(notes.middle) ? cloneValue(notes.middle) : [],
+            base: Array.isArray(notes.base) ? cloneValue(notes.base) : []
+        }
+    };
+}
+
 function buildPublicCollectionFields(collectionData) {
     const collection = createCollection(collectionData);
     const isPublic = collection.publicCollectionEnabled || collection.publicCardEnabled;
@@ -123,7 +135,11 @@ function buildPublicCollectionFields(collectionData) {
         publicPerfumeCount: collection.perfumes.length,
         publicNoteSummary: publicNotes,
         publicCollectionPerfumes: collection.publicCollectionEnabled ? cloneValue(collection.perfumes) : [],
-        publicCardPerfumes: collection.publicCardEnabled ? cloneValue(collection.perfumes) : [],
+        // A public card only needs display data. Full perfume records stay private
+        // unless the collection itself is also public.
+        publicCardPerfumes: collection.publicCardEnabled
+            ? collection.perfumes.map(publicCardPerfume)
+            : [],
         cardTitle: collection.cardTitle || '',
         cardQuote: collection.cardQuote || '',
         musicId: collection.musicId || '',
@@ -282,7 +298,9 @@ export async function loadPublicUsers(currentUser = null) {
             publicPerfumeCount: Number.isFinite(entry.publicPerfumeCount) ? entry.publicPerfumeCount : 0,
             publicNoteSummary: Array.isArray(entry.publicNoteSummary) ? entry.publicNoteSummary : [],
             publicCollectionPerfumes: Array.isArray(entry.publicCollectionPerfumes) ? entry.publicCollectionPerfumes : [],
-            publicCardPerfumes: Array.isArray(entry.publicCardPerfumes) ? entry.publicCardPerfumes : [],
+            publicCardPerfumes: Array.isArray(entry.publicCardPerfumes)
+                ? entry.publicCardPerfumes.map(publicCardPerfume)
+                : [],
             cardTitle: entry.cardTitle || '',
             cardQuote: entry.cardQuote || '',
             musicId: entry.musicId || '',
