@@ -322,6 +322,7 @@ main {
     background: linear-gradient(180deg, #fff8f3, #fffdfb);
     border-radius: 20px;
     padding: 16px 18px;
+    margin-top: 24px;
     margin-bottom: 18px;
     flex-wrap: wrap;
 }
