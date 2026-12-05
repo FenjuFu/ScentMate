@@ -38,7 +38,16 @@ export class ScentVisualization {
     renderCard() {
         this.graphResize?.disconnect();
         if (typeof d3 === 'undefined') {
-            document.getElementById('viz-container').innerHTML = '<div style="text-align:center;padding-top:50px;color:red;">Visualization Library (D3.js) failed to load.<br>Please check internet connection.</div>';
+            const container = document.getElementById('viz-container');
+            if (!container.querySelector('.viz-load-error')) {
+                const message = document.createElement('div');
+                message.className = 'viz-load-error';
+                message.style.cssText = 'text-align:center;padding-top:50px;color:#999;';
+                container.appendChild(message);
+            }
+            container.querySelector('.viz-load-error').textContent = this.app.state.currentLang === 'en'
+                ? 'The scent map could not load. Please refresh the page to try again.'
+                : '气味图谱加载失败，请刷新页面重试。';
             return;
         }
 
