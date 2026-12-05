@@ -479,6 +479,9 @@ class ScentMateApp {
         const catEl = document.getElementById('feedback-category');
         const contactEl = document.getElementById('feedback-contact');
         const submitBtn = document.getElementById('btn-feedback-submit');
+        if (submitBtn.disabled) return;
+        const recovery = document.getElementById('feedback-recovery');
+        if (recovery) recovery.hidden = true;
         const title = titleEl.value.trim();
         const description = descEl.value.trim();
         if (title.length < 4 || description.length < 10) {
@@ -505,8 +508,12 @@ class ScentMateApp {
                 })
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                this.showToast(t.error_failed, 'error');
+            if (!response.ok || !data.ok || !Number.isInteger(data.number)) {
+                const status = response.status;
+                const reason = data.code === 'rate_limited' || status === 429
+                    ? (isEn ? 'GitHub is rate limiting feedback.' : 'GitHub 暂时限制了反馈提交频率。')
+                    : ([401, 403].includes(status) ? (isEn ? 'GitHub denied the site permission to create this issue.' : 'GitHub 拒绝了站点创建 Issue 的请求。') : t.error_failed);
+                this.showFeedbackRecovery(reason);
                 return;
             }
             this.showToast(data.number ? t.success_with_link.replace('{0}', data.number) : t.success, 'success');
@@ -515,11 +522,35 @@ class ScentMateApp {
             contactEl.value = '';
             document.getElementById('feedback-modal').classList.remove('active');
         } catch (error) {
-            this.showToast(t.error_failed, 'error');
+            this.showFeedbackRecovery(isEn ? 'Could not confirm submission. Check existing issues before retrying.' : '未能确认提交结果，请先查看已有 Issue 再重试。');
         } finally {
             submitBtn.disabled = false;
             submitBtn.textContent = originalText;
         }
+    }
+
+    showFeedbackRecovery(reason) {
+        let box = document.getElementById('feedback-recovery');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'feedback-recovery';
+            box.setAttribute('role', 'status');
+            box.innerHTML = '<p></p><a target="_blank" rel="noopener noreferrer"></a>';
+            document.getElementById('feedback-form').append(box);
+        }
+        const link = box.querySelector('a');
+        const isEn = this.state.currentLang === 'en';
+        box.querySelector('p').textContent = reason;
+        link.textContent = isEn ? 'Continue on GitHub with this draft' : '带上当前草稿，去 GitHub 提交';
+        const updateDraft = () => {
+            const url = new URL('https://github.com/FenjuFu/ScentMate/issues/new');
+            url.searchParams.set('title', '[反馈] ' + document.getElementById('feedback-title').value.trim());
+            url.searchParams.set('body', document.getElementById('feedback-description').value.trim());
+            link.href = url.href;
+        };
+        updateDraft();
+        link.onclick = updateDraft;
+        box.hidden = false;
     }
 
     getTranslation() {
