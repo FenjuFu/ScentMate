@@ -322,6 +322,7 @@ main {
     background: linear-gradient(180deg, #fff8f3, #fffdfb);
     border-radius: 20px;
     padding: 16px 18px;
+    margin-top: 24px;
     margin-bottom: 18px;
     flex-wrap: wrap;
 }
@@ -1385,6 +1386,110 @@ main {
     color: #999;
 }
 .modal-close:hover { color: var(--brand-dark); }
+
+.sharing-modal-content {
+    width: min(560px, calc(100vw - 32px));
+    padding: 30px;
+}
+
+.sharing-intro {
+    margin: 8px 0 22px;
+    color: #70645f;
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.sharing-collection-label {
+    color: #9a8e88;
+    font-size: 12px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.sharing-collection-name {
+    margin: 4px 0 18px;
+    color: var(--brand-dark);
+    font-family: var(--brand-font-serif);
+    font-size: 22px;
+}
+
+.sharing-options {
+    display: grid;
+    gap: 10px;
+}
+
+.sharing-option {
+    display: flex;
+    gap: 13px;
+    width: 100%;
+    padding: 15px 16px;
+    border: 1px solid #e8ddd6;
+    border-radius: 14px;
+    background: #fffaf7;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+
+.sharing-option:hover {
+    border-color: #f2b69b;
+    background: #fff6f1;
+}
+
+.sharing-option.selected {
+    border-color: var(--brand-orange);
+    background: #fff4ed;
+    box-shadow: 0 0 0 2px rgba(252, 76, 2, .1);
+}
+
+.sharing-option-mark {
+    flex: 0 0 18px;
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    border: 1.5px solid #cfc1b9;
+    border-radius: 50%;
+    background: #fff;
+}
+
+.sharing-option.selected .sharing-option-mark {
+    border: 5px solid var(--brand-orange);
+}
+
+.sharing-option-copy {
+    display: grid;
+    gap: 4px;
+}
+
+.sharing-option-title {
+    color: var(--brand-dark);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.sharing-option-description {
+    color: #7b6d67;
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.sharing-preview {
+    margin-top: 16px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f7f1ed;
+    color: #5f534e;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.sharing-warning {
+    margin: 10px 0 0;
+    color: #a94e20;
+    font-size: 13px;
+    line-height: 1.5;
+}
 .form-group { margin-bottom: 20px; }
 .form-label {
     display: block;

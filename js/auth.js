@@ -1,5 +1,4 @@
 import { auth, isFirebaseConfigured, AUTH_PROXY_HOST, TOKEN_PROXY_HOST } from './firebase-config.js';
-import { DEFAULT_VISIBILITY_SETTINGS, loadUserVisibilitySettings, saveUserVisibilitySettings } from './store.js';
 import { beginButtonFeedback } from './ui-feedback.js';
 import {
     createUserWithEmailAndPassword,
@@ -31,8 +30,8 @@ export class AuthSystem {
         this.app = app;
         this.user = null;
         this.currentTab = 'login'; // 'login' or 'register'
-        this.savedVisibilitySettings = { ...DEFAULT_VISIBILITY_SETTINGS };
-        this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, publicCollection: false, publicCard: false };
+        this.communityVisible = false;
+        this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, communityVisible: false };
         this.profilePresets = PROFILE_PRESET_DEFS.map(preset => ({
             ...preset,
             photoURL: this.createAvatarDataUrl(preset)
@@ -49,41 +48,21 @@ export class AuthSystem {
 
         if (isFirebaseConfigured) {
             onAuthStateChanged(auth, async (user) => {
-                // Publish the auth state to the app immediately. The
-                // Firestore-dependent enrichment below (visibility settings,
-                // profile seeding) can be slow — especially when traffic is
-                // routed through a reverse proxy with long-polling — and we
-                // don't want write-action gates like requireLogin() to stay
-                // locked just because Firestore hasn't replied yet.
                 this.user = user;
+                this.communityVisible = false;
+                this.profileDraft.uid = null;
                 this.updateUserNav();
                 this.app.onAuthChanged(user);
 
-                if (!user) {
-                    this.savedVisibilitySettings = { ...DEFAULT_VISIBILITY_SETTINGS };
-                    this.profileDraft = { uid: null, nickname: '', presetId: null, customPhotoURL: null, publicCollection: false, publicCard: false };
-                    return;
-                }
-                if (this._registeringEmail && this._registeringEmail === user.email?.toLowerCase()) return;
-
+                if (!user || (this._registeringEmail && this._registeringEmail === user.email?.toLowerCase())) return;
+                const session = this.app.collectionSession;
                 try {
                     const seeded = await this.ensureUserProfile(user);
-                    const activeUser = user;
-                    const settings = await loadUserVisibilitySettings(activeUser);
-                    if (auth.currentUser?.uid !== user.uid) return;
-                    this.savedVisibilitySettings = settings;
-                    this.syncProfileDraft(activeUser, true, this.savedVisibilitySettings);
-                    this.user = activeUser;
+                    if (session !== this.app.collectionSession) return;
                     this.updateUserNav();
-                    if (seeded) {
-                        this.openProfile(true);
-                        this.app.showToast(this.app.getTranslation().toast.profile_seeded, 'info');
-                    }
-                } catch (e) {
-                    // Enrichment failed (likely Firestore unreachable). The
-                    // user is still authenticated and currentUser is set, so
-                    // gates unlock; we just miss the visibility defaults this
-                    // session and fall back to DEFAULT_VISIBILITY_SETTINGS.
+                    if (seeded && this.app.state.currentView === 'profile') this.renderProfileView();
+                } catch (error) {
+                    console.warn('[ScentMate] Could not initialize the profile.', error.code);
                 }
             });
         } else {
@@ -318,11 +297,9 @@ export class AuthSystem {
         return presets[this.hashSeed(user?.uid || user?.email) % presets.length];
     }
 
-    getSavedVisibilitySettings() {
-        return { ...this.savedVisibilitySettings };
-    }
 
-    syncProfileDraft(user = this.user, force = false, visibilitySettings = this.savedVisibilitySettings) {
+
+    syncProfileDraft(user = this.user, force = false) {
         if (!user) return;
         if (force || this.profileDraft.uid !== user.uid) {
             const preset = this.getPresetByPhotoURL(user.photoURL) || this.pickDefaultPreset(user);
@@ -331,8 +308,7 @@ export class AuthSystem {
                 nickname: this.displayName(user),
                 presetId: this.getPresetByPhotoURL(user.photoURL) ? preset.id : null,
                 customPhotoURL: this.getPresetByPhotoURL(user.photoURL) ? null : (user.photoURL || null),
-                publicCollection: !!visibilitySettings.publicCollection,
-                publicCard: !!visibilitySettings.publicCard
+                communityVisible: this.app.communityVisible
             };
         }
     }
@@ -744,6 +720,7 @@ export class AuthSystem {
     async saveProfile() {
         if (!this.user || this._profileSavePending || !this.app.requireLogin()) return;
 
+        const session = this.app.collectionSession;
         const t = this.app.getTranslation();
         const nickname = (this.profileDraft.nickname || '').trim();
         if (!nickname) {
@@ -753,10 +730,7 @@ export class AuthSystem {
 
         const photoURL = this.getDraftPhotoURL();
         const activeUser = auth.currentUser || this.user;
-        const visibilitySettings = {
-            publicCollection: !!this.profileDraft.publicCollection,
-            publicCard: !!this.profileDraft.publicCard
-        };
+        const communityVisible = !!this.profileDraft.communityVisible;
         const saveButton = document.getElementById('btn-profile-save');
         const buttonFeedback = beginButtonFeedback(saveButton, {
             loadingLabel: this.app.state.currentLang === 'en' ? 'Saving…' : '保存中…',
@@ -771,12 +745,15 @@ export class AuthSystem {
                 displayName: nickname,
                 photoURL
             }));
-            if (auth.currentUser?.uid !== activeUser.uid) return;
-            this.savedVisibilitySettings = await saveUserVisibilitySettings(activeUser, visibilitySettings);
-            if (auth.currentUser?.uid !== activeUser.uid) return;
-            this.user = auth.currentUser || activeUser;
+            if (session !== this.app.collectionSession) return;
+            const saved = await this.app.persist(this.app.getOwnedCollections(), { communityVisible, syncPublic: true, silent: true });
+            if (!saved || session !== this.app.collectionSession) {
+                throw new Error('profile-save-failed');
+            }
+            this.communityVisible = communityVisible;
+            this.user = activeUser;
             this.app.currentUser = this.user;
-            this.syncProfileDraft(this.user, true, this.savedVisibilitySettings);
+            this.syncProfileDraft(this.user, true);
             this.updateUserNav();
             this.renderProfileView(true);
             this.setProfileSaveFeedback(t.toast.profile_saved, 'success');
@@ -785,10 +762,15 @@ export class AuthSystem {
             this.app.showToast(t.toast.profile_saved, 'success');
             buttonFeedback.success(t.toast.profile_saved);
         } catch (error) {
-            this.app.showToast(this.mapError(error) || t.profile.save_error, 'error');
+            if (session !== this.app.collectionSession) return;
+            const message = error?.message === 'profile-save-failed'
+                ? t.profile.save_error
+                : (this.mapError(error) || t.profile.save_error);
+            this.app.showToast(message, 'error');
             this.setProfileSaveFeedback(this.app.state.currentLang === 'en' ? 'Could not save. Please retry.' : '保存失败，请重试。', 'error');
             buttonFeedback.error(this.app.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
+            if (session !== this.app.collectionSession) buttonFeedback.restore();
             this._profileSavePending = false;
         }
     }
@@ -817,8 +799,15 @@ export class AuthSystem {
         const nickname = this.profileDraft.nickname || this.displayName(this.user);
         const activePhotoURL = this.getDraftPhotoURL();
         const isCustomAvatar = !!this.profileDraft.customPhotoURL;
-        const visibilityCollectionText = this.profileDraft.publicCollection ? t.visibility_public : t.visibility_private;
-        const visibilityCardText = this.profileDraft.publicCard ? t.visibility_public : t.visibility_private;
+        const sharedCollections = this.app.getOwnedCollections().filter(item => item.shareScope !== 'private');
+        const privateCollections = this.app.getOwnedCollections().filter(item => item.shareScope === 'private');
+        const visibleInCommunity = !!this.profileDraft.communityVisible;
+        const appearsInCommunity = this.app.communityVisible && sharedCollections.length > 0;
+        const communityStatus = !this.app.communityVisible
+            ? (this.app.state.currentLang === 'en' ? 'Community profile hidden' : '社区主页已隐藏')
+            : (sharedCollections.length > 0
+                ? (this.app.state.currentLang === 'en' ? 'Visible in community' : '在社区中可见')
+                : (this.app.state.currentLang === 'en' ? 'No collection shared yet' : '尚无已分享收藏夹'));
         const allPerfumes = this.app.getAllOwnedPerfumes();
         const uniqueNotes = new Set();
         allPerfumes.forEach(perfume => {
@@ -860,13 +849,6 @@ export class AuthSystem {
                 </div>
 
                 <div class="profile-form-card">
-                    <div class="profile-visibility-banner">
-                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'New collection default visibility' : '新建收藏夹默认公开设置')}</div>
-                        <div class="profile-visibility-banner-badges">
-                            <span class="profile-status-pill${this.profileDraft.publicCollection ? ' active' : ''}">${this.escapeHtml(t.public_collection_label)}: ${this.escapeHtml(visibilityCollectionText)}</span>
-                            <span class="profile-status-pill${this.profileDraft.publicCard ? ' active' : ''}">${this.escapeHtml(t.public_card_label)}: ${this.escapeHtml(visibilityCardText)}</span>
-                        </div>
-                    </div>
                     <div class="profile-field">
                         <label class="form-label" for="input-profile-name">${this.escapeHtml(t.nickname_label)}</label>
                         <input
@@ -880,6 +862,17 @@ export class AuthSystem {
                     <div class="profile-field">
                         <label class="form-label" for="profile-email-static">${this.escapeHtml(t.email_label)}</label>
                         <div class="profile-email-static" id="profile-email-static">${this.escapeHtml(this.user.email || '-')}</div>
+                    </div>
+                    <div class="profile-visibility-banner">
+                        <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Scent Soulmates profile' : '气味相投社区可见性')}</div>
+                        <div class="profile-visibility-banner-badges">
+                            ${this.app.collectionSession.status === 'ready' ? `
+                            <span class="profile-status-pill${appearsInCommunity ? ' active' : ''}">${this.escapeHtml(communityStatus)}</span>
+                            <span class="profile-status-pill">${this.escapeHtml(this.app.state.currentLang === 'en' ? `${sharedCollections.length} shared · ${privateCollections.length} private` : `${sharedCollections.length} 个已分享 · ${privateCollections.length} 个私密`)}</span>
+                            ` : this.escapeHtml(this.app.collectionSession.status === 'error'
+                                ? (this.app.state.currentLang === 'en' ? 'Collection counts unavailable.' : '暂时无法读取收藏夹数量。')
+                                : (this.app.state.currentLang === 'en' ? 'Loading collections…' : '正在加载收藏夹…'))}
+                        </div>
                     </div>
                     <div class="profile-field">
                         <div class="profile-section-head">
@@ -912,28 +905,23 @@ export class AuthSystem {
                     <div class="profile-field">
                         <div class="profile-section-head">
                             <div>
-                                <div class="profile-section-title">${this.escapeHtml(t.visibility_title)}</div>
-                                <div class="profile-section-hint">${this.escapeHtml(t.visibility_hint)}</div>
+                                <div class="profile-section-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Community visibility' : '社区可见性')}</div>
+                                <div class="profile-section-hint">${this.escapeHtml(this.app.state.currentLang === 'en'
+                                    ? 'This switch controls whether your community profile can appear in Scent Soulmates. Each collection has its own sharing range.'
+                                    : '这个总开关决定你能否在「气味相投」中被找到。每个收藏夹单独设置分享范围，私密收藏始终保存在账户中。')}</div>
                             </div>
                         </div>
-                        <div class="profile-visibility-grid">
-                            <label class="profile-toggle-card">
-                                <div class="profile-toggle-copy">
-                                    <div class="profile-toggle-title">${this.escapeHtml(t.public_collection_label)}</div>
-                                    <div class="profile-toggle-hint">${this.escapeHtml(t.public_collection_hint)}</div>
-                                </div>
-                                <input type="checkbox" class="profile-toggle-input" id="input-public-collection"${this.profileDraft.publicCollection ? ' checked' : ''}>
-                                <span class="profile-toggle-slider"></span>
-                            </label>
-                            <label class="profile-toggle-card">
-                                <div class="profile-toggle-copy">
-                                    <div class="profile-toggle-title">${this.escapeHtml(t.public_card_label)}</div>
-                                    <div class="profile-toggle-hint">${this.escapeHtml(t.public_card_hint)}</div>
-                                </div>
-                                <input type="checkbox" class="profile-toggle-input" id="input-public-card"${this.profileDraft.publicCard ? ' checked' : ''}>
-                                <span class="profile-toggle-slider"></span>
-                            </label>
-                        </div>
+                        <label class="profile-toggle-card">
+                            <div class="profile-toggle-copy">
+                                <div class="profile-toggle-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Allow others to find me' : '允许在「气味相投」中被找到')}</div>
+                                <div class="profile-toggle-hint">${this.escapeHtml(this.app.state.currentLang === 'en'
+                                    ? 'Off hides your profile and all shared collections from the community. Your collections remain saved.'
+                                    : '关闭后你的主页和已分享收藏夹都不会出现在社区，数据仍保存在账户中。')}</div>
+                            </div>
+                            <input type="checkbox" class="profile-toggle-input" id="input-community-visible"${visibleInCommunity ? ' checked' : ''}>
+                            <span class="profile-toggle-slider"></span>
+                        </label>
+                        <button class="btn-secondary" id="btn-profile-manage-sharing" type="button" style="margin-top: 12px;">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Manage collection sharing' : '管理收藏夹分享范围')}</button>
                     </div>
                     <div class="profile-field">
                         <div class="profile-section-head">
@@ -988,12 +976,10 @@ export class AuthSystem {
         });
         document.getElementById('input-profile-avatar-file').addEventListener('change', (event) => this.handleCustomAvatarChange(event));
         document.getElementById('btn-profile-random').addEventListener('click', () => this.randomizeProfileDraft());
-        document.getElementById('input-public-collection').addEventListener('change', (event) => {
-            this.profileDraft = { ...this.profileDraft, publicCollection: event.target.checked };
+        document.getElementById('input-community-visible').addEventListener('change', (event) => {
+            this.profileDraft = { ...this.profileDraft, communityVisible: event.target.checked };
         });
-        document.getElementById('input-public-card').addEventListener('change', (event) => {
-            this.profileDraft = { ...this.profileDraft, publicCard: event.target.checked };
-        });
+        document.getElementById('btn-profile-manage-sharing').addEventListener('click', () => this.app.navigate('collection'));
         document.getElementById('btn-profile-send-verify')?.addEventListener('click', () => this.sendVerificationEmailAgain());
         document.getElementById('btn-profile-refresh-verify').addEventListener('click', () => this.refreshVerificationStatus());
         this.renderVerificationFeedback();
