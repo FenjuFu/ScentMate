@@ -1,9 +1,9 @@
 import { db, isFirebaseConfigured } from './firebase-config.js';
-import { collection, doc, getDoc, getDocs, query, setDoc, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
+import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 const LS_KEY = 'scent_collections';
 const LEGACY_LS_KEY = 'scent_perfumes';
-const DEFAULT_COLLECTION_OWNER_EMAIL = 'fufenju@pku.edu.cn';
+export const DEFAULT_COLLECTION_OWNER_EMAIL = 'fufenju@pku.edu.cn';
 const OWNER_COLLECTION_RECOVERY_FLAG = 'ownerDefaultsRecovered';
 const PUBLIC_PROFILES_COLLECTION = 'publicProfiles';
 
@@ -158,25 +158,23 @@ function buildPublicDocFields(user, collections = []) {
     };
 }
 
-async function syncPublicProfileDoc(user, collections = []) {
-    if (!isFirebaseConfigured || !user) return;
-    await setDoc(doc(db, PUBLIC_PROFILES_COLLECTION, user.uid), buildPublicDocFields(user, collections), { merge: true });
-}
-
 export function loadLocalSync(defaults, defaultSettings = DEFAULT_VISIBILITY_SETTINGS) {
     return loadLocal(defaults, defaultSettings);
 }
 
-// Wipe the locally cached collections. Called on explicit logout so the next
-// guest viewer on this browser starts from an empty collection instead of the
-// previous account's perfumes.
-export function clearLocal() {
-    try {
-        localStorage.removeItem(LS_KEY);
-        localStorage.removeItem(LEGACY_LS_KEY);
-    } catch (e) {
-        // Storage access blocked (private mode etc.) — nothing to do.
-    }
+export function readLocalRecoverySources() {
+    return [LS_KEY, LEGACY_LS_KEY].flatMap(key => {
+        const value = localStorage.getItem(key);
+        return value ? [JSON.parse(value)] : [];
+    });
+}
+
+// Compare the fields that a collection save replaces. Ignore profile-only edits.
+function collectionVersion(data = {}) {
+    const value = data.collections ?? data.perfumes ?? null;
+    return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]))
+        : item);
 }
 
 export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VISIBILITY_SETTINGS) {
@@ -189,8 +187,7 @@ export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VIS
 
             if (Array.isArray(data.collections)) {
                 const collections = normalizeCollections(data.collections, visibilitySettings);
-                await syncPublicProfileDoc(user, collections);
-                return collections;
+                return { collections, version: collectionVersion(data) };
             }
 
             if (Array.isArray(data.perfumes)) {
@@ -201,29 +198,20 @@ export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VIS
                 const migratedPerfumes = shouldRecoverOwnerDefaults ? defaults : data.perfumes;
                 const collections = createSeedCollections(migratedPerfumes, visibilitySettings);
 
-                await setDoc(ref, {
-                    collections,
-                    ...(shouldRecoverOwnerDefaults ? { [OWNER_COLLECTION_RECOVERY_FLAG]: true } : {})
-                }, { merge: true });
-                await syncPublicProfileDoc(user, collections);
-                return collections;
+                return { collections, version: collectionVersion(data) };
             }
         }
 
         const seededCollections = user.email === DEFAULT_COLLECTION_OWNER_EMAIL
             ? createSeedCollections(defaults, defaultSettings)
             : createSeedCollections([], defaultSettings);
-        await setDoc(ref, {
-            collections: seededCollections,
-            [OWNER_COLLECTION_RECOVERY_FLAG]: user.email === DEFAULT_COLLECTION_OWNER_EMAIL,
-            publicCollectionEnabled: !!defaultSettings.publicCollection,
-            publicCardEnabled: !!defaultSettings.publicCard
-        }, { merge: true });
-        await syncPublicProfileDoc(user, seededCollections);
-        return seededCollections;
+        if (snap.exists() && (snap.data().collections != null || snap.data().perfumes != null)) {
+            throw new Error('invalid-collection-data');
+        }
+        return { collections: seededCollections, version: collectionVersion() };
     }
 
-    return createSeedCollections([], defaultSettings);
+    return { collections: createSeedCollections([], defaultSettings), version: null };
 }
 
 export async function loadUserVisibilitySettings(user) {
@@ -236,7 +224,7 @@ export async function loadUserVisibilitySettings(user) {
     return normalizeVisibilitySettings(snap.data());
 }
 
-export async function saveUserVisibilitySettings(user, settings, collections = []) {
+export async function saveUserVisibilitySettings(user, settings) {
     const normalized = normalizeVisibilitySettings({
         publicCollectionEnabled: settings?.publicCollection,
         publicCardEnabled: settings?.publicCard
@@ -250,7 +238,10 @@ export async function saveUserVisibilitySettings(user, settings, collections = [
         publicCollectionEnabled: normalized.publicCollection,
         publicCardEnabled: normalized.publicCard
     }, { merge: true });
-    await syncPublicProfileDoc(user, collections);
+    await setDoc(doc(db, PUBLIC_PROFILES_COLLECTION, user.uid), {
+        publicDisplayName: getUserDisplayName(user),
+        publicPhotoURL: user.photoURL || ''
+    }, { merge: true });
     return normalized;
 }
 
@@ -416,16 +407,20 @@ export async function deleteCardComment(commentId) {
     await deleteDoc(ref);
 }
 
-export async function savePerfumes(user, collections, visibilitySettings = DEFAULT_VISIBILITY_SETTINGS) {
+export async function savePerfumes(user, collections, visibilitySettings, expectedVersion) {
     const normalizedCollections = normalizeCollections(collections, visibilitySettings);
     if (isFirebaseConfigured && user) {
-        await setDoc(doc(db, 'users', user.uid), {
-            collections: normalizedCollections,
-            ...(user.email === DEFAULT_COLLECTION_OWNER_EMAIL ? { [OWNER_COLLECTION_RECOVERY_FLAG]: true } : {}),
-            publicCollectionEnabled: !!visibilitySettings.publicCollection,
-            publicCardEnabled: !!visibilitySettings.publicCard
-        }, { merge: true });
-        await syncPublicProfileDoc(user, normalizedCollections);
+        const ref = doc(db, 'users', user.uid);
+        await runTransaction(db, async tx => {
+            const snap = await tx.get(ref);
+            if (collectionVersion(snap.data()) !== expectedVersion) throw new Error('collection-conflict');
+            tx.set(ref, {
+                collections: normalizedCollections,
+                ...(user.email === DEFAULT_COLLECTION_OWNER_EMAIL ? { [OWNER_COLLECTION_RECOVERY_FLAG]: true } : {})
+            }, { merge: true });
+            tx.set(doc(db, PUBLIC_PROFILES_COLLECTION, user.uid), buildPublicDocFields(user, normalizedCollections), { merge: true });
+        });
+        return collectionVersion({ collections: normalizedCollections });
     } else {
         saveLocal(normalizedCollections);
     }

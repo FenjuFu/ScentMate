@@ -1,5 +1,5 @@
 import { auth, isFirebaseConfigured, AUTH_PROXY_HOST } from './firebase-config.js';
-import { DEFAULT_VISIBILITY_SETTINGS, clearLocal, loadUserVisibilitySettings, saveUserVisibilitySettings } from './store.js';
+import { DEFAULT_VISIBILITY_SETTINGS, loadUserVisibilitySettings, saveUserVisibilitySettings } from './store.js';
 import {
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
@@ -66,8 +66,10 @@ export class AuthSystem {
 
                 try {
                     const seeded = await this.ensureUserProfile(user);
-                    const activeUser = auth.currentUser || user;
-                    this.savedVisibilitySettings = await loadUserVisibilitySettings(activeUser);
+                    const activeUser = user;
+                    const settings = await loadUserVisibilitySettings(activeUser);
+                    if (auth.currentUser?.uid !== user.uid) return;
+                    this.savedVisibilitySettings = settings;
                     this.syncProfileDraft(activeUser, true, this.savedVisibilitySettings);
                     this.user = activeUser;
                     this.updateUserNav();
@@ -539,10 +541,6 @@ export class AuthSystem {
         const isEn = this.app.state.currentLang === 'en';
         const t = this.app.getTranslation().auth;
         if (confirm(t.logout_confirm)) {
-            // Clear the cached collection BEFORE signOut so the next guest view
-            // starts from an empty collection instead of showing the previous
-            // user's perfumes.
-            clearLocal();
             await signOut(auth);
             this.app.navigate('home');
             this.app.showToast(isEn ? 'Signed out' : '已退出登录', 'info');
@@ -625,7 +623,7 @@ export class AuthSystem {
     }
 
     async saveProfile() {
-        if (!this.user) return;
+        if (!this.user || !this.app.requireLogin()) return;
 
         const t = this.app.getTranslation();
         const nickname = (this.profileDraft.nickname || '').trim();
@@ -648,7 +646,9 @@ export class AuthSystem {
                 displayName: nickname,
                 photoURL
             }));
-            this.savedVisibilitySettings = await saveUserVisibilitySettings(activeUser, visibilitySettings, this.app.getOwnedCollections());
+            if (auth.currentUser?.uid !== activeUser.uid) return;
+            this.savedVisibilitySettings = await saveUserVisibilitySettings(activeUser, visibilitySettings);
+            if (auth.currentUser?.uid !== activeUser.uid) return;
             this.user = auth.currentUser || activeUser;
             this.app.currentUser = this.user;
             this.syncProfileDraft(this.user, true, this.savedVisibilitySettings);
