@@ -905,8 +905,12 @@ export class AuthSystem {
                     <div class="profile-visibility-banner">
                         <div class="profile-visibility-banner-title">${this.escapeHtml(this.app.state.currentLang === 'en' ? 'Scent Soulmates profile' : '气味相投社区可见性')}</div>
                         <div class="profile-visibility-banner-badges">
+                            ${this.app.collectionStatus === 'ready' ? `
                             <span class="profile-status-pill${appearsInCommunity ? ' active' : ''}">${this.escapeHtml(communityStatus)}</span>
                             <span class="profile-status-pill">${this.escapeHtml(this.app.state.currentLang === 'en' ? `${sharedCollections.length} shared · ${privateCollections.length} private` : `${sharedCollections.length} 个已分享 · ${privateCollections.length} 个私密`)}</span>
+                            ` : this.escapeHtml(this.app.collectionStatus === 'error'
+                                ? (this.app.state.currentLang === 'en' ? 'Collection counts unavailable.' : '暂时无法读取收藏夹数量。')
+                                : (this.app.state.currentLang === 'en' ? 'Loading collections…' : '正在加载收藏夹…'))}
                         </div>
                     </div>
                     <div class="profile-field">
