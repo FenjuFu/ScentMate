@@ -42,7 +42,7 @@ export default async function handler(req, res) {
 
     const token = String(process.env.GITHUB_TOKEN || '').trim();
     if (!token) {
-        return res.status(500).json({ error: 'GITHUB_TOKEN not configured' });
+        return res.status(503).json({ error: 'Feedback integration unavailable' });
     }
 
     const body = readJsonBody(req);
@@ -104,9 +104,11 @@ export default async function handler(req, res) {
         try { data = JSON.parse(text); } catch { data = { raw: text }; }
 
         if (!upstream.ok) {
-            return res.status(upstream.status).json({
+            const limited = upstream.status === 429 || (upstream.status === 403 &&
+                (upstream.headers.get('x-ratelimit-remaining') === '0' || upstream.headers.has('retry-after')));
+            return res.status(limited ? 429 : upstream.status).json({
                 error: 'GitHub issue creation failed',
-                details: data
+                code: limited ? 'rate_limited' : 'issue_creation_failed'
             });
         }
 
