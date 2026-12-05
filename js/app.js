@@ -345,7 +345,7 @@ class ScentMateApp {
             });
             const text = this.escapeHtml(m.content);
             const answer = links.length ? text.replace(/\[(\d+)\]/g, (ref, n) => links[Number(n) - 1] || ref) : text;
-            const references = links.length ? `<div>${isEn ? 'Sources' : '联网来源'}<br>${links.join('<br>')}</div>` : '';
+            const references = links.length ? `<div>${isEn ? 'Official product pages' : '品牌官网商品页'}<br>${links.join('<br>')}</div>` : '';
             return `<div class="advisor-msg ${cls}"><div class="advisor-msg-bubble">${answer}${references}${retry}</div></div>`;
         }).join('');
         thread.querySelectorAll('.advisor-retry-btn').forEach(btn => {
@@ -1217,7 +1217,7 @@ class ScentMateApp {
         try {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
             const total = result.top.length + result.middle.length + result.base.length;
-            if (total === 0) {
+            if (total === 0 && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
                 return;
             }
@@ -1242,6 +1242,7 @@ class ScentMateApp {
         const summaryEl = document.getElementById('ai-preview-summary');
         const notesEl = document.getElementById('ai-preview-notes');
 
+        document.getElementById('btn-ai-preview-apply').disabled = !(result.top.length || result.middle.length || result.base.length);
         const confLabelKey = `confidence_${result.confidence || 'medium'}`;
         confidenceEl.className = `ai-preview-confidence ${result.confidence || 'medium'}`;
         confidenceEl.textContent = t[confLabelKey] || result.confidence;
@@ -1304,6 +1305,7 @@ class ScentMateApp {
         const t = this.getTranslation().modal;
         const { originalName, originalBrand, result } = pending;
         const total = result.top.length + result.middle.length + result.base.length;
+        if (!total) return;
         this.state.tempNotes = {
             top: new Set(result.top),
             middle: new Set(result.middle),
