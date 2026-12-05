@@ -1,5 +1,10 @@
 {
+  "headers": [
+    { "source": "/v1/:path*", "headers": [{ "key": "Cache-Control", "value": "private, no-store" }] }
+  ],
   "rewrites": [
+    { "source": "/v1/projects/scent-mate/databases/:database/:rpc", "destination": "https://firestore.googleapis.com/v1/projects/scent-mate/databases/:database/:rpc" },
+    { "source": "/v1/token", "destination": "https://securetoken.googleapis.com/v1/token" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]

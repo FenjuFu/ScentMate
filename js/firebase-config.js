@@ -30,13 +30,15 @@ export const isFirebaseConfigured =
 // password reset, email verification, and ID token refresh. Google sign-in
 // popup is not affected by this and still requires direct googleapis access.
 export const AUTH_PROXY_HOST = "scent-auth-proxy.fufenjupku.workers.dev";
+const productionHost = location.origin === 'https://scent-mate.com' ? location.host : '';
+export const TOKEN_PROXY_HOST = productionHost || AUTH_PROXY_HOST;
 
 // Cloudflare Worker reverse proxy for Firestore (firestore.googleapis.com).
 // Leave empty to talk to Google directly; set to your worker host (no protocol,
 // no trailing slash) to route Firestore reads/writes through it — needed for
 // mainland China networks. The app uses Firestore Lite, so most operations go
 // through plain request/response REST calls instead of WebChannel listeners.
-export const FIRESTORE_PROXY_HOST = "scent-firestore-proxy.fufenjupku.workers.dev";
+export const FIRESTORE_PROXY_HOST = productionHost || "scent-firestore-proxy.fufenjupku.workers.dev";
 
 let auth = null;
 let db = null;
@@ -46,7 +48,7 @@ if (isFirebaseConfigured) {
     auth = getAuth(app);
     if (AUTH_PROXY_HOST) {
         auth.config.apiHost = AUTH_PROXY_HOST;
-        auth.config.tokenApiHost = AUTH_PROXY_HOST;
+        auth.config.tokenApiHost = TOKEN_PROXY_HOST;
         auth.config.apiScheme = "https";
     }
     if (FIRESTORE_PROXY_HOST) {

@@ -138,8 +138,7 @@ class ScentMateApp {
         } catch (e) {
             if (this.collectionSession !== session) return;
             session.status = 'error';
-            const isEn = this.state.currentLang === 'en';
-            this.showToast(isEn ? 'Failed to load your collection' : '加载收藏失败，请稍后重试', 'error');
+            session.errorCode = e.code || (e.message === 'invalid-collection-data' ? e.message : '');
         }
         if (!user && this.state.currentView === 'profile') this.navigate('home');
         this.renderPerfumeList();
@@ -579,12 +578,27 @@ class ScentMateApp {
             addBtn.style.display = 'none';
             manager.replaceChildren();
             const failed = this.collectionSession.status === 'error';
-            container.textContent = failed ? (isEn ? 'Could not load your collection.' : '收藏加载失败。') : (isEn ? 'Loading collection…' : '正在读取收藏…');
+            container.textContent = isEn ? 'Loading collection…' : '正在读取收藏…';
             if (failed) {
+                const code = this.collectionSession.errorCode;
+                let message = isEn ? 'Could not load your collection.' : '收藏加载失败。';
+                if (['unavailable', 'deadline-exceeded', 'auth/network-request-failed'].includes(code)) {
+                    message = isEn ? 'Cloud storage is temporarily unreachable.' : '暂时无法连接云端收藏，请稍后重试。';
+                } else if (['unauthenticated', 'auth/user-token-expired', 'auth/invalid-user-token'].includes(code)) {
+                    message = isEn ? 'Your session expired. Sign in again.' : '登录已过期，请重新登录。';
+                } else if (code === 'permission-denied') {
+                    message = isEn ? 'Access denied. Check your signed-in account.' : '读取权限不足，请核对当前登录账号。';
+                }
+                const status = document.createElement('div');
+                status.setAttribute('role', 'status');
+                const description = document.createElement('p');
+                description.textContent = code ? `${message} (${code})` : message;
                 const retry = document.createElement('button');
+                retry.className = 'btn-secondary';
                 retry.textContent = isEn ? 'Retry' : '重新加载';
                 retry.onclick = () => this.onAuthChanged(this.currentUser);
-                container.appendChild(retry);
+                status.append(description, retry);
+                container.replaceChildren(status);
             }
             return;
         }

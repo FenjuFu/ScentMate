@@ -1,4 +1,4 @@
-import { auth, isFirebaseConfigured, AUTH_PROXY_HOST } from './firebase-config.js';
+import { auth, isFirebaseConfigured, AUTH_PROXY_HOST, TOKEN_PROXY_HOST } from './firebase-config.js';
 import { DEFAULT_VISIBILITY_SETTINGS, loadUserVisibilitySettings, saveUserVisibilitySettings } from './store.js';
 import {
     createUserWithEmailAndPassword,
@@ -111,7 +111,7 @@ export class AuthSystem {
                 id: 'proxy',
                 label: 'proxy',
                 apiHost: AUTH_PROXY_HOST,
-                tokenApiHost: AUTH_PROXY_HOST,
+                tokenApiHost: TOKEN_PROXY_HOST,
                 apiScheme: 'https'
             });
         }

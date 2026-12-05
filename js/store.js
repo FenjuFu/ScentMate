@@ -177,10 +177,25 @@ function collectionVersion(data = {}) {
         : item);
 }
 
+async function readCollectionDocument(ref, user) {
+    try {
+        return await getDoc(ref);
+    } catch (error) {
+        if (error.code === 'unauthenticated') {
+            await user.getIdToken(true);
+        } else if (['unavailable', 'deadline-exceeded', 'auth/network-request-failed'].includes(error.code)) {
+            await new Promise(resolve => setTimeout(resolve, 600));
+        } else {
+            throw error;
+        }
+        return getDoc(ref);
+    }
+}
+
 export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VISIBILITY_SETTINGS) {
     if (isFirebaseConfigured && user) {
         const ref = doc(db, 'users', user.uid);
-        const snap = await getDoc(ref);
+        const snap = await readCollectionDocument(ref, user);
         if (snap.exists()) {
             const data = snap.data();
             const visibilitySettings = normalizeVisibilitySettings(data);
