@@ -27,7 +27,7 @@ function resolveProvider(wantsSearch) {
         return {
             mode: 'search',
             baseURL: searchBase,
-            apiKey: searchKey || defaultKey,
+            apiKey: searchKey || (searchBase === defaultBase ? defaultKey : ''),
             model: searchModel || defaultModel
         };
     }
@@ -49,6 +49,9 @@ export default async function handler(req, res) {
     const wantsSearch = body.search === true;
     const provider = resolveProvider(wantsSearch);
     const { baseURL, apiKey, model, mode } = provider;
+    if (body.requireSources && (mode !== 'search' || !getEnv('AI_SEARCH_MODEL'))) {
+        return res.status(503).json({ error: 'Web search is not configured' });
+    }
 
     if (!baseURL || !apiKey || !model) {
         return res.status(500).json({
@@ -75,6 +78,10 @@ export default async function handler(req, res) {
     // Some search-only models (e.g. OpenAI gpt-4o-search-preview) reject the
     // temperature field. Only forward it for the default chat-completions path.
     if (mode === 'default') upstreamBody.temperature = temperature;
+    if (mode === 'search' && new URL(baseURL).hostname === 'api.openai.com') {
+        upstreamBody.web_search_options = {};
+        if (/^gpt-4o(?:-mini)?-search-preview(?:-|$)/.test(model)) upstreamBody.model = 'gpt-5-search-api';
+    }
 
     try {
         const upstream = await fetch(`${baseURL}/chat/completions`, {
@@ -98,7 +105,7 @@ export default async function handler(req, res) {
             return res.status(upstream.status).json({
                 error: 'Upstream AI request failed',
                 mode,
-                details: data
+                ...(mode === 'search' ? {} : { details: data })
             });
         }
 

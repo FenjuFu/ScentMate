@@ -335,7 +335,18 @@ class ScentMateApp {
             const retry = m.error && m.retryFor
                 ? `<button type="button" class="advisor-retry-btn" data-retry-index="${idx}">${this.escapeHtml(isEn ? 'Retry' : '重试')}</button>`
                 : '';
-            return `<div class="advisor-msg ${cls}"><div class="advisor-msg-bubble">${this.escapeHtml(m.content)}${retry}</div></div>`;
+            const links = (m.sources || []).map(({ url, title }, i) => {
+                const a = document.createElement('a');
+                a.href = url;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = `[${i + 1}] ${title}`;
+                return a.outerHTML;
+            });
+            const text = this.escapeHtml(m.content);
+            const answer = links.length ? text.replace(/\[(\d+)\]/g, (ref, n) => links[Number(n) - 1] || ref) : text;
+            const references = links.length ? `<div>${isEn ? 'Sources' : '联网来源'}<br>${links.join('<br>')}</div>` : '';
+            return `<div class="advisor-msg ${cls}"><div class="advisor-msg-bubble">${answer}${references}${retry}</div></div>`;
         }).join('');
         thread.querySelectorAll('.advisor-retry-btn').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -392,9 +403,10 @@ class ScentMateApp {
             const context = this.buildAdvisorContext();
             const messagesForApi = this.state.advisorHistory
                 .slice(0, placeholderIndex)
+                .filter(m => !m.error && !m.loading)
                 .map(m => ({ role: m.role, content: m.content }));
             const reply = await askScentAdvisor(messagesForApi, context, this.state.currentLang);
-            this.state.advisorHistory[placeholderIndex] = { role: 'assistant', content: reply };
+            this.state.advisorHistory[placeholderIndex] = { role: 'assistant', ...reply };
         } catch (error) {
             console.error('[advisor] request failed', error);
             const isEn = this.state.currentLang === 'en';
@@ -406,6 +418,8 @@ class ScentMateApp {
                 if (status === '500') detail += isEn ? ' AI proxy env vars may be missing.' : ' AI 代理的环境变量可能未配置。';
                 if (status === '429') detail += isEn ? ' Rate limit hit, wait a moment.' : ' 速率被限流，稍等几秒再试。';
                 if (status === '401' || status === '403') detail += isEn ? ' API key invalid or expired.' : ' API key 失效或权限不足。';
+            } else if (code === 'advisor-search-failed' || code === 'advisor-search-no-sources') {
+                detail = isEn ? 'Web search could not verify sources for this answer. Please retry.' : '联网检索未能取得可核对的来源，请重试。';
             } else if (code === 'advisor-empty-reply') {
                 detail = isEn ? 'Model returned an empty reply, try rephrasing.' : '模型返回了空回复，换个问法再试一下。';
             } else if (!navigator.onLine) {
