@@ -389,7 +389,7 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
             .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
             .slice(0, 80);
     } catch (error) {
-        return [];
+        throw error;
     }
 }
 

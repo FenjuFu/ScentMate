@@ -1573,6 +1573,8 @@ class ScentMateApp {
     }
 
     async renderCardSocial() {
+        const requestId = (this._cardSocialRequestId || 0) + 1;
+        this._cardSocialRequestId = requestId;
         this.bindCardSocialOnce();
         const block = document.getElementById('card-social');
         const profile = this.state.cardProfile;
@@ -1608,10 +1610,30 @@ class ScentMateApp {
         }
 
         const currentUid = this.currentUser?.uid || null;
-        const [likeState, comments] = await Promise.all([
-            loadCardLikes(profile.uid, profile.collectionId, currentUid),
-            loadCardComments(profile.uid, profile.collectionId, currentUid)
-        ]);
+        const isCurrentRequest = () => requestId === this._cardSocialRequestId &&
+            this.state.cardProfile === profile && (this.currentUser?.uid || null) === currentUid;
+        const isEn = this.state.currentLang === 'en';
+        commentsCount.textContent = '…';
+        commentsList.textContent = isEn ? 'Loading comments…' : '正在加载留言…';
+        let likeState, comments;
+        try {
+            [likeState, comments] = await Promise.all([
+                loadCardLikes(profile.uid, profile.collectionId, currentUid),
+                loadCardComments(profile.uid, profile.collectionId, currentUid)
+            ]);
+        } catch (error) {
+            if (!isCurrentRequest()) return;
+            commentsCount.textContent = '—';
+            commentsList.textContent = isEn ? 'Comments could not load. ' : '留言加载失败。';
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn-secondary';
+            retry.textContent = isEn ? 'Retry' : '重试';
+            retry.addEventListener('click', () => this.renderCardSocial());
+            commentsList.appendChild(retry);
+            return;
+        }
+        if (!isCurrentRequest()) return;
 
         likeCount.textContent = String(likeState.count || 0);
         likeBtn.setAttribute('aria-pressed', likeState.likedByMe ? 'true' : 'false');
