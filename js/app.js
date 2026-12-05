@@ -5,6 +5,8 @@ import { buildFallbackIdentity, generateCollectionIdentity, generateCollectionMu
 import { createCollection, loadPerfumes, loadPublicUsers, savePerfumes, loadCardLikes, toggleCardLike, loadCardComments, postCardComment, reportCardComment, deleteCardComment } from './store.js';
 import { askScentAdvisor, lookupPerfumeNotes } from './ai-service.js';
 import { beginButtonFeedback } from './ui-feedback.js';
+import { missingPerfumes, parseInventory } from './recovery.js';
+import { DEFAULT_COLLECTION_OWNER_EMAIL, readLocalRecoverySources } from './store.js';
 
 const DEFAULT_PERFUMES = [
     { id: 1, name: "蓦岚 青藤", brand: "", notes: { top: ["苦橙", "罗勒"], middle: ["常春藤"], base: ["小豆蔻", "橡木苔"] } },
@@ -67,11 +69,7 @@ class ScentMateApp {
             searchQuery: ''
         };
         this.currentUser = null;
-        this.accountSession = 0;
-        this.collectionStatus = 'initializing';
-        this.communityVisible = false;
-        this.hasPublishedProfile = false;
-        this.sharingDraft = null;
+        this.collectionSession = { status: 'loading' };
 
         this.auth = new AuthSystem(this);
         this.viz = new ScentVisualization(this);
@@ -123,98 +121,119 @@ class ScentMateApp {
         return isEn ? `Collection ${this.getOwnedCollections().length + 1}` : `收藏夹 ${this.getOwnedCollections().length + 1}`;
     }
 
-    onAuthChanged(user) {
-        this.accountSession += 1;
-        this.currentUser = user;
-        this.collectionStatus = user ? 'loading' : 'guest';
-        this.state.activeCollectionId = null;
-        this.state.editingId = null;
+    // Called by AuthSystem whenever the auth state resolves/changes.
+    async onAuthChanged(user) {
+        const session = { status: 'loading', queue: Promise.resolve() };
+        this.collectionSession = session;
         this.communityVisible = false;
-        this.hasPublishedProfile = false;
+        this.sharingSave = null;
         this.sharingDraft = null;
+        document.getElementById('sharing-modal').classList.remove('active');
+        this.currentUser = user;
         this.setOwnedCollections([]);
         document.getElementById('add-modal').classList.remove('active');
-        document.getElementById('picker-modal').classList.remove('active');
-        if (!user && this.state.currentView === 'profile') this.navigate('home');
-        this.refreshAccountViews();
-        if (user) void this.loadAccountCollections(user);
-    }
-
-    async loadAccountCollections(user) {
-        const session = this.accountSession;
-        this.collectionStatus = 'loading';
         this.renderPerfumeList();
+        if (this.state.currentView === 'card') this.viz.renderCard();
         try {
-            const { collections, communityVisible } = await loadPerfumes(user, DEFAULT_PERFUMES);
-            if (session !== this.accountSession) return;
+            const { collections, version, communityVisible } = await loadPerfumes(user, DEFAULT_PERFUMES);
+            if (this.collectionSession !== session) return;
+            session.version = version;
             this.communityVisible = communityVisible;
-            this.hasPublishedProfile = communityVisible && collections.some(item => item.shareScope !== 'private');
             this.auth.communityVisible = communityVisible;
-            if (this.auth.profileDraft.uid === user.uid) {
-                this.auth.profileDraft.communityVisible = communityVisible;
-            }
+            session.status = 'ready';
             this.setOwnedCollections(collections);
-            this.collectionStatus = 'ready';
-        } catch (error) {
-            if (session !== this.accountSession) return;
-            this.collectionStatus = 'error';
+            session.confirmed = this.captureCollectionState();
+        } catch (e) {
+            if (this.collectionSession !== session) return;
+            session.status = 'error';
+            session.errorCode = e.code || (e.message === 'invalid-collection-data' ? e.message : '');
         }
-        this.refreshAccountViews();
-    }
-
-    refreshAccountViews() {
+        if (!user && this.state.currentView === 'profile') this.navigate('home');
         this.renderPerfumeList();
-        if (this.state.currentView === 'card') {
-            this.viz.renderCard();
-            this.renderCardSocial();
-        }
+        if (this.state.currentView === 'card') this.viz.renderCard();
         if (this.state.currentView === 'social') this.renderSocial();
-        if (this.state.currentView === 'profile') this.auth.renderProfileView();
+        if (this.state.currentView === 'profile') this.auth.renderProfileView(true);
     }
 
-    async persist(collections = this.getOwnedCollections(), options = {}) {
-        if (this.collectionStatus !== 'ready' || !this.currentUser) return false;
+    captureCollectionState() {
+        return {
+            collections: this.getOwnedCollections(),
+            activeCollectionId: this.state.activeCollectionId
+        };
+    }
 
-        const communityVisible = options.communityVisible ?? this.communityVisible;
-        const hasPublicCollections = collections.some(item => item.shareScope !== 'private');
-        const syncPublic = options.syncPublic ?? (this.hasPublishedProfile || (communityVisible && hasPublicCollections));
-        try {
-            await savePerfumes(this.currentUser, collections, { communityVisible, syncPublic });
-            this.communityVisible = communityVisible;
-            this.hasPublishedProfile = communityVisible && hasPublicCollections;
-            return true;
-        } catch (error) {
-            const isEn = this.state.currentLang === 'en';
-            if (!options.silent) {
-                this.showToast(isEn ? 'Failed to save — check your connection' : '保存失败，请检查网络后重试', 'error');
+    restoreCollectionState(snapshot) {
+        this.setOwnedCollections(snapshot.collections, { activeCollectionId: snapshot.activeCollectionId });
+        this.renderPerfumeList();
+        if (this.state.currentView === 'card') this.viz.renderCard();
+    }
+
+    async persistCollections(nextCollections, { activeCollectionId = this.state.activeCollectionId, successMessage = '' } = {}) {
+        const session = this.collectionSession;
+        this.setOwnedCollections(nextCollections, { activeCollectionId });
+        this.renderPerfumeList();
+        if (this.state.currentView === 'card') this.viz.renderCard();
+
+        if (!await this.persist(nextCollections)) {
+            if (this.collectionSession === session && this.getOwnedCollections() === nextCollections) {
+                this.restoreCollectionState(session.confirmed);
             }
+            return false;
+        }
+        if (successMessage) this.showToast(successMessage, 'success');
+        return true;
+    }
+
+    async persist(nextCollections = this.getOwnedCollections(), options = {}) {
+        const session = this.collectionSession;
+        const user = this.currentUser;
+        if (!user || session.status !== 'ready') return false;
+        const snapshot = { collections: nextCollections, activeCollectionId: this.state.activeCollectionId };
+        const isEn = this.state.currentLang === 'en';
+        this.showToast(isEn ? 'Saving to cloud…' : '正在保存到云端…', 'info');
+        try {
+            const write = session.queue.then(async () => {
+                if (session !== this.collectionSession) return false;
+                const communityVisible = options.communityVisible ?? this.communityVisible;
+                const syncPublic = !!(options.syncPublic || communityVisible || this.communityVisible);
+                session.version = await savePerfumes(user, nextCollections, { communityVisible, syncPublic }, session.version);
+                if (session !== this.collectionSession) return false;
+                this.communityVisible = communityVisible;
+                session.confirmed = snapshot;
+                return true;
+            });
+            session.queue = write.catch(() => {});
+            return await write;
+        } catch (e) {
+            if (session !== this.collectionSession) return false;
+            if (e.message === 'collection-conflict') {
+                this.showToast(isEn ? 'Collection changed elsewhere. Reload before saving.' : '收藏已在其他页面更新，请刷新后再保存。', 'error');
+                return false;
+            }
+            this.showToast(isEn ? 'Not saved to the cloud yet. Please retry.' : '尚未保存到云端，请重试。', 'error');
             return false;
         }
     }
 
+    // Guard for write-side actions that don't make sense without an account
+    // (e.g. saving a perfume, creating/renaming/deleting a collection, toggling
+    // public visibility, kicking off AI naming or music pairing). Shows a toast,
+    // pops the login modal, and returns false so the caller can early-exit.
+    // Returns true when there's a signed-in user and the caller may proceed.
     requireLogin(message) {
         const isEn = this.state.currentLang === 'en';
-        if (this.collectionStatus === 'initializing') {
-            this.showToast(isEn ? 'Checking your sign-in status…' : '正在检查登录状态…', 'info');
-            return false;
-        }
-        if (!this.currentUser) {
-            this.showToast(message || (isEn ? 'Please sign in first' : '请先登录'), 'info');
-            this.auth.openModal();
-            return false;
-        }
-        if (this.sharingSave?.session === this.accountSession) {
+        if (this.sharingSave?.session === this.collectionSession) {
             this.showToast(isEn ? 'Saving sharing settings…' : '正在保存公开设置…', 'info');
             return false;
         }
-        if (this.collectionStatus !== 'ready') {
-            const failed = this.collectionStatus === 'error';
-            this.showToast(failed
-                ? (isEn ? 'Open your collection to retry loading' : '请进入收藏夹重试加载')
-                : (isEn ? 'Your collection is still loading' : '正在加载你的收藏夹'), 'info');
+        if (this.currentUser) {
+            if (this.collectionSession.status === 'ready') return true;
+            this.showToast(isEn ? 'Load your collection before editing.' : '请先加载收藏，再进行编辑。', 'info');
             return false;
         }
-        return true;
+        this.showToast(message || (isEn ? 'Please sign in first' : '请先登录'), 'info');
+        this.auth.openModal();
+        return false;
     }
 
     showToast(message, type = 'info') {
@@ -292,18 +311,15 @@ class ScentMateApp {
         setTimeout(() => { if (!this.state.searchQuery) searchInput.value = ''; }, 500);
         
         // Modal closes
-        document.querySelectorAll('.modal-close, .btn-cancel').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                const modal = e.target.closest('.modal-overlay');
-                if (modal.id === 'add-modal' && document.getElementById('btn-save-perfume').disabled) return;
-                if (modal.id === 'login-modal') this.auth.closeModal();
-                else modal.classList.remove('active');
-            });
-        });
         document.querySelectorAll('[data-share-scope]').forEach(option => {
             option.addEventListener('click', () => this.setSharingDraftScope(option.getAttribute('data-share-scope')));
         });
         document.getElementById('btn-confirm-sharing')?.addEventListener('click', () => this.confirmCollectionSharing());
+        document.querySelectorAll('.modal-close, .btn-cancel').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.target.closest('.modal-overlay').classList.remove('active');
+            });
+        });
 
         document.getElementById('btn-save-perfume').addEventListener('click', () => this.savePerfume());
         document.getElementById('btn-picker-done').addEventListener('click', () => {
@@ -440,7 +456,7 @@ class ScentMateApp {
                 .filter(m => !m.error && !m.loading)
                 .map(m => ({ role: m.role, content: m.content }));
             const reply = await askScentAdvisor(messagesForApi, context, this.state.currentLang);
-            this.state.advisorHistory[placeholderIndex] = { role: 'assistant', content: reply };
+            this.state.advisorHistory[placeholderIndex] = { role: 'assistant', ...reply };
             buttonFeedback.success(this.state.currentLang === 'en' ? 'Replied' : '已回复');
         } catch (error) {
             console.error('[advisor] request failed', error);
@@ -511,6 +527,9 @@ class ScentMateApp {
         const catEl = document.getElementById('feedback-category');
         const contactEl = document.getElementById('feedback-contact');
         const submitBtn = document.getElementById('btn-feedback-submit');
+        if (submitBtn.disabled) return;
+        const recovery = document.getElementById('feedback-recovery');
+        if (recovery) recovery.hidden = true;
         const title = titleEl.value.trim();
         const description = descEl.value.trim();
         if (title.length < 4 || description.length < 10) {
@@ -539,8 +558,12 @@ class ScentMateApp {
                 })
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok) {
-                this.showToast(t.error_failed, 'error');
+            if (!response.ok || !data.ok || !Number.isInteger(data.number)) {
+                const status = response.status;
+                const reason = data.code === 'rate_limited' || status === 429
+                    ? (isEn ? 'GitHub is rate limiting feedback.' : 'GitHub 暂时限制了反馈提交频率。')
+                    : ([401, 403].includes(status) ? (isEn ? 'GitHub denied the site permission to create this issue.' : 'GitHub 拒绝了站点创建 Issue 的请求。') : t.error_failed);
+                this.showFeedbackRecovery(reason);
                 buttonFeedback.error(isEn ? 'Retry' : '请重试');
                 return;
             }
@@ -551,9 +574,33 @@ class ScentMateApp {
             contactEl.value = '';
             document.getElementById('feedback-modal').classList.remove('active');
         } catch (error) {
-            this.showToast(t.error_failed, 'error');
+            this.showFeedbackRecovery(isEn ? 'Could not confirm submission. Check existing issues before retrying.' : '未能确认提交结果，请先查看已有 Issue 再重试。');
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
         }
+    }
+
+    showFeedbackRecovery(reason) {
+        let box = document.getElementById('feedback-recovery');
+        if (!box) {
+            box = document.createElement('div');
+            box.id = 'feedback-recovery';
+            box.setAttribute('role', 'status');
+            box.innerHTML = '<p></p><a target="_blank" rel="noopener noreferrer"></a>';
+            document.getElementById('feedback-form').append(box);
+        }
+        const link = box.querySelector('a');
+        const isEn = this.state.currentLang === 'en';
+        box.querySelector('p').textContent = reason;
+        link.textContent = isEn ? 'Continue on GitHub with this draft' : '带上当前草稿，去 GitHub 提交';
+        const updateDraft = () => {
+            const url = new URL('https://github.com/FenjuFu/ScentMate/issues/new');
+            url.searchParams.set('title', '[反馈] ' + document.getElementById('feedback-title').value.trim());
+            url.searchParams.set('body', document.getElementById('feedback-description').value.trim());
+            link.href = url.href;
+        };
+        updateDraft();
+        link.onclick = updateDraft;
+        box.hidden = false;
     }
 
     getTranslation() {
@@ -658,26 +705,8 @@ class ScentMateApp {
                     : `${activeCollectionProfile.ownerName} 的「${activeCollectionProfile.collectionName}」`)
                 : (activeOwnedCollection?.name || t.collection.title);
         }
-        const waitingForCollection = !isReadonlyCollection && this.currentUser && this.collectionStatus !== 'ready';
-        if (addBtn) addBtn.style.display = isReadonlyCollection || waitingForCollection ? 'none' : '';
-        if (waitingForCollection) {
-            manager.replaceChildren();
-            const status = document.createElement('div');
-            status.className = 'collection-empty';
-            status.setAttribute('role', 'status');
-            container.replaceChildren(status);
-            if (this.collectionStatus === 'error') {
-                status.textContent = isEn ? 'Signed in. Your collection could not load. ' : '已登录，收藏夹加载失败。';
-                const retry = document.createElement('button');
-                retry.type = 'button';
-                retry.className = 'btn-secondary';
-                retry.textContent = isEn ? 'Retry' : '重试';
-                retry.addEventListener('click', () => this.loadAccountCollections(this.currentUser));
-                status.append(retry);
-            } else {
-                status.textContent = isEn ? 'Loading your collection…' : '正在加载你的收藏夹…';
-            }
-            return;
+        if (addBtn) {
+            addBtn.style.display = isReadonlyCollection ? 'none' : '';
         }
         if (manager) {
             this.renderCollectionManager(manager, activeCollectionProfile, activeOwnedCollection);
@@ -841,7 +870,7 @@ class ScentMateApp {
                         <button class="btn-secondary collection-small-btn" id="btn-collection-view-card" type="button">${isEn ? 'Open card' : '查看名片'}</button>
                     </div>
                     <div class="collection-toolbar-group">
-                        <button class="collection-toggle-btn${activeOwnedCollection?.shareScope && activeOwnedCollection.shareScope !== 'private' ? ' active' : ''}" id="btn-collection-sharing" type="button" aria-haspopup="dialog" ${this.sharingSave?.session === this.accountSession ? 'disabled' : ''}>${this.getShareScopeButtonLabel(activeOwnedCollection?.shareScope)}</button>
+                        <button class="collection-toggle-btn${activeOwnedCollection?.shareScope && activeOwnedCollection.shareScope !== 'private' ? ' active' : ''}" id="btn-collection-sharing" type="button" aria-haspopup="dialog" ${this.sharingSave?.session === this.collectionSession ? 'disabled' : ''}>${this.getShareScopeButtonLabel(activeOwnedCollection?.shareScope)}</button>
                     </div>
                 </div>
                 <div class="collection-meta-row">
@@ -917,7 +946,7 @@ class ScentMateApp {
         }));
     }
 
-    createCollectionFolder() {
+    async createCollectionFolder() {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to create a collection' : '请先登录再新建收藏夹')) return;
         const suggested = this.getCollectionDefaultName();
@@ -926,15 +955,20 @@ class ScentMateApp {
 
         const collection = createCollection({
             name: name.trim() || suggested,
-            perfumes: []
+            perfumes: [],
+            shareScope: 'private'
         }, undefined, this.getOwnedCollections().length + 1);
 
-        this.setOwnedCollections([...this.getOwnedCollections(), collection], { activeCollectionId: collection.id });
-        this.renderPerfumeList();
-        this.persist();
+        await this.persistCollections(
+            [...this.getOwnedCollections(), collection],
+            {
+                activeCollectionId: collection.id,
+                successMessage: isEn ? 'Collection saved to cloud.' : '收藏夹已保存到云端。'
+            }
+        );
     }
 
-    renameActiveCollection() {
+    async renameActiveCollection() {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to rename a collection' : '请先登录再重命名收藏夹')) return;
         const activeCollection = this.getActiveOwnedCollection();
@@ -943,16 +977,17 @@ class ScentMateApp {
         const nextName = prompt(isEn ? 'Rename collection' : '重命名收藏夹', activeCollection.name);
         if (nextName === null) return;
 
-        this.updateActiveCollection((item) => ({
-            ...item,
-            name: nextName.trim() || item.name
-        }));
-        this.renderPerfumeList();
-        if (this.state.currentView === 'card') this.viz.renderCard();
-        this.persist();
+        const activeId = activeCollection.id;
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeId
+            ? { ...item, name: nextName.trim() || item.name, updatedAt: new Date().toISOString() }
+            : item);
+        await this.persistCollections(nextCollections, {
+            activeCollectionId: activeId,
+            successMessage: isEn ? 'Collection name saved to cloud.' : '收藏夹名称已保存到云端。'
+        });
     }
 
-    deleteActiveCollection() {
+    async deleteActiveCollection() {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to delete a collection' : '请先登录再删除收藏夹')) return;
         const collections = this.getOwnedCollections();
@@ -967,10 +1002,10 @@ class ScentMateApp {
         if (!confirmed) return;
 
         const remaining = collections.filter(item => item.id !== activeCollection.id);
-        this.setOwnedCollections(remaining, { activeCollectionId: remaining[0]?.id || null });
-        this.renderPerfumeList();
-        if (this.state.currentView === 'card') this.viz.renderCard();
-        this.persist();
+        await this.persistCollections(remaining, {
+            activeCollectionId: remaining[0]?.id || null,
+            successMessage: isEn ? 'Collection deleted from cloud.' : '收藏夹已从云端删除。'
+        });
     }
 
     getShareScopeButtonLabel(scope = 'private') {
@@ -1077,7 +1112,7 @@ class ScentMateApp {
             updatedAt: new Date().toISOString()
         } : item);
         const communityVisible = scope === 'private' ? this.communityVisible : true;
-        const save = { session: this.accountSession };
+        const save = { session: this.collectionSession };
         this.sharingSave = save;
         const confirmButton = document.getElementById('btn-confirm-sharing');
         const buttonFeedback = beginButtonFeedback(confirmButton, {
@@ -1090,7 +1125,10 @@ class ScentMateApp {
         }
 
         const saved = await this.persist(collections, { communityVisible, syncPublic: true });
-        if (save.session !== this.accountSession) return;
+        if (save.session !== this.collectionSession) {
+            buttonFeedback.restore();
+            return;
+        }
         if (this.sharingSave === save) this.sharingSave = null;
         if (!saved) {
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
@@ -1126,9 +1164,6 @@ class ScentMateApp {
             return;
         }
 
-        const session = this.accountSession;
-        const isCurrentCollection = () => session === this.accountSession &&
-            this.getActiveOwnedCollection()?.id === activeCollection.id;
         const buttonFeedback = beginButtonFeedback(triggerButton || document.getElementById('btn-collection-ai'), {
             loadingLabel: isEn ? 'Generating…' : '生成中…',
             successLabel: isEn ? 'Generated' : '已生成'
@@ -1136,9 +1171,13 @@ class ScentMateApp {
         if (!buttonFeedback) return;
         this._identityPending = true;
         this.showToast(isEn ? 'Generating collection identity and soundtrack...' : '正在生成收藏夹名字、气味名片与古典音乐...', 'info');
+        const session = this.collectionSession;
         try {
             const identity = await generateCollectionIdentity(activeCollection, this.state.currentLang);
-            if (!isCurrentCollection()) return;
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) {
+                buttonFeedback.restore();
+                return;
+            }
             this.updateActiveCollection((item) => ({
                 ...item,
                 name: identity.name,
@@ -1154,13 +1193,19 @@ class ScentMateApp {
             }));
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
-            if (!await this.persist()) return;
+            if (!await this.persist()) {
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
+                return;
+            }
             this.showToast(identity.source === 'ai'
                 ? (isEn ? 'AI identity and music generated' : '已生成 AI 收藏夹名、气味名片与古典音乐')
                 : (isEn ? 'Using fallback identity and music' : 'AI 不可用，已使用回退文案与音乐'), 'success');
             buttonFeedback.success(isEn ? 'Generated' : '已生成');
         } catch (error) {
-            if (!isCurrentCollection()) return;
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) {
+                buttonFeedback.restore();
+                return;
+            }
             this.showToast(isEn ? 'AI request failed, using fallback identity and music' : 'AI 请求失败，已使用回退文案与音乐', 'info');
             const identity = buildFallbackIdentity(activeCollection, this.state.currentLang);
             this.updateActiveCollection((item) => ({
@@ -1178,7 +1223,10 @@ class ScentMateApp {
             }));
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
-            this.persist();
+            if (!await this.persist()) {
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
+                return;
+            }
             buttonFeedback.success(isEn ? 'Generated' : '已生成');
         } finally {
             this._identityPending = false;
@@ -1200,7 +1248,6 @@ class ScentMateApp {
             return;
         }
 
-        const session = this.accountSession;
         const buttonFeedback = beginButtonFeedback(triggerButton, {
             loadingLabel: isEn ? 'Matching…' : '匹配中…',
             successLabel: isEn ? 'Updated' : '已更新'
@@ -1208,6 +1255,7 @@ class ScentMateApp {
         if (!buttonFeedback) return;
         this._musicRefreshPending = true;
         this.showToast(t.music_generating, 'info');
+        const session = this.collectionSession;
         try {
             const music = await generateCollectionMusicPairing(
                 activeCollection,
@@ -1215,11 +1263,17 @@ class ScentMateApp {
                 this.state.currentLang
             );
 
-            if (session !== this.accountSession || this.getActiveOwnedCollection()?.id !== activeCollection.id) return;
+            if (session !== this.collectionSession || this.getActiveOwnedCollection() !== activeCollection) {
+                buttonFeedback.restore();
+                return;
+            }
             this.applyMusicPairingToActiveCollection(music);
             this.renderPerfumeList();
             if (this.state.currentView === 'card') this.viz.renderCard();
-            this.persist();
+            if (!await this.persist()) {
+                buttonFeedback.error(isEn ? 'Retry' : '请重试');
+                return;
+            }
             this.showToast(music.source === 'ai' ? t.music_updated : t.music_fallback, 'success');
             buttonFeedback.success(isEn ? 'Updated' : '已更新');
         } catch (error) {
@@ -1230,20 +1284,21 @@ class ScentMateApp {
         }
     }
 
-    deletePerfume(id) {
+    async deletePerfume(id) {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to delete perfumes' : '请先登录再删除香水')) return;
         const t = this.getTranslation();
-        if (confirm(t.collection.delete_confirm)) {
-            const nextPerfumes = this.state.myPerfumes.filter(p => p.id !== id);
-            this.updateActiveCollection((item) => ({
-                ...item,
-                perfumes: nextPerfumes
-            }));
-            this.renderPerfumeList();
-            this.showToast(t.toast.deleted, 'info');
-            this.persist();
-        }
+        if (!confirm(t.collection.delete_confirm)) return;
+        const activeCollection = this.getActiveOwnedCollection();
+        if (!activeCollection) return;
+        const nextPerfumes = activeCollection.perfumes.filter(p => p.id !== id);
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeCollection.id
+            ? { ...item, perfumes: nextPerfumes, updatedAt: new Date().toISOString() }
+            : item);
+        await this.persistCollections(nextCollections, {
+            activeCollectionId: activeCollection.id,
+            successMessage: t.toast.deleted
+        });
     }
 
     openAddModal(id = null) {
@@ -1293,34 +1348,34 @@ class ScentMateApp {
 
         const brand = document.getElementById('input-perfume-brand').value.trim();
 
-        const session = this.accountSession;
-        const collection = this.getActiveOwnedCollection();
-        const editingId = this.state.editingId;
-        const perfumes = editingId
-            ? collection.perfumes.map(perfume => perfume.id === editingId ? { ...perfume, name, brand, notes } : perfume)
-            : [...collection.perfumes, { id: Date.now(), name, brand, notes }];
-        const collections = this.getOwnedCollections().map(item => item.id === collection.id
-            ? { ...item, perfumes, updatedAt: new Date().toISOString() }
+        const editing = this.state.editingId;
+        const activeCollection = this.getActiveOwnedCollection();
+        if (!activeCollection) return;
+        const nextPerfumes = editing
+            ? activeCollection.perfumes.map((perfume) => perfume.id === editing
+                ? { ...perfume, name, brand, notes }
+                : perfume)
+            : [...activeCollection.perfumes, { id: Date.now(), name, brand, notes }];
+        const nextCollections = this.getOwnedCollections().map((item) => item.id === activeCollection.id
+            ? { ...item, perfumes: nextPerfumes, updatedAt: new Date().toISOString() }
             : item);
 
         const buttonFeedback = beginButtonFeedback(saveButton, {
             loadingLabel: this.state.currentLang === 'en' ? 'Saving…' : '保存中…',
-            successLabel: editingId ? t.toast.updated : t.toast.saved
+            successLabel: editing ? t.toast.updated : t.toast.saved
         });
         if (!buttonFeedback) return;
         this._perfumeSavePending = true;
         try {
-            const saved = await this.persist(collections);
-            if (!saved || session !== this.accountSession) {
+            if (!await this.persistCollections(nextCollections, { activeCollectionId: activeCollection.id })) {
                 buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
                 return;
             }
-            this.setOwnedCollections(collections, { activeCollectionId: collection.id });
             this.state.editingId = null;
             this.renderPerfumeList();
             document.getElementById('add-modal').classList.remove('active');
-            this.showToast(editingId ? t.toast.updated : t.toast.saved, 'success');
-            buttonFeedback.success(editingId ? t.toast.updated : t.toast.saved);
+            this.showToast(editing ? t.toast.updated : t.toast.saved, 'success');
+            buttonFeedback.success(editing ? t.toast.updated : t.toast.saved);
         } finally {
             this._perfumeSavePending = false;
         }
@@ -1705,7 +1760,7 @@ class ScentMateApp {
                     ...node,
                     group: node.group || this.getProfile(node.id)
                 })),
-                links: Array.isArray(publicNetwork.links) ? publicNetwork.links : []
+                links: (publicNetwork.links || []).map(link => ({ ...link }))
             };
         }
 
@@ -1825,7 +1880,7 @@ class ScentMateApp {
         const verified = !!this.currentUser?.emailVerified;
         const signedIn = !!this.currentUser;
         likeBtn.disabled = !verified;
-        commentSubmit.disabled = !verified || !!this._commentPending;
+        commentSubmit.disabled = !verified;
         commentInput.disabled = !verified;
         likeHint.style.display = verified ? 'none' : 'inline';
         commentHint.style.display = verified ? 'none' : 'inline';
@@ -1843,14 +1898,20 @@ class ScentMateApp {
         const isEn = this.state.currentLang === 'en';
         commentsCount.textContent = '…';
         commentsList.textContent = isEn ? 'Loading comments…' : '正在加载留言…';
-        let likeState, comments;
-        try {
-            [likeState, comments] = await Promise.all([
-                loadCardLikes(profile.uid, profile.collectionId, currentUid),
-                loadCardComments(profile.uid, profile.collectionId, currentUid)
-            ]);
-        } catch (error) {
-            if (!isCurrentRequest()) return;
+        likeCount.textContent = '…';
+        likeBtn.removeAttribute('aria-pressed');
+        const [likeState, commentResult] = await Promise.allSettled([
+            loadCardLikes(profile.uid, profile.collectionId, currentUid),
+            loadCardComments(profile.uid, profile.collectionId, currentUid)
+        ]);
+        if (!isCurrentRequest()) return;
+        if (likeState.status === 'fulfilled') {
+            likeCount.textContent = String(likeState.value.count || 0);
+            likeBtn.setAttribute('aria-pressed', likeState.value.likedByMe ? 'true' : 'false');
+        } else {
+            likeCount.textContent = '—';
+        }
+        if (commentResult.status === 'rejected') {
             commentsCount.textContent = '—';
             commentsList.textContent = isEn ? 'Comments could not load. ' : '留言加载失败。';
             const retry = document.createElement('button');
@@ -1861,11 +1922,7 @@ class ScentMateApp {
             commentsList.appendChild(retry);
             return;
         }
-        if (!isCurrentRequest()) return;
-
-        likeCount.textContent = String(likeState.count || 0);
-        likeBtn.setAttribute('aria-pressed', likeState.likedByMe ? 'true' : 'false');
-
+        const comments = commentResult.value;
         commentsCount.textContent = String(comments.length || 0);
         if (comments.length === 0) {
             commentsList.innerHTML = `<div class="card-comments-empty">${this.escapeHtml(t.comments_empty)}</div>`;
@@ -1940,12 +1997,8 @@ class ScentMateApp {
             this.showToast(t.comment_too_short, 'error');
             return;
         }
-        const buttonFeedback = beginButtonFeedback(submitBtn, {
-            loadingLabel: this.state.currentLang === 'en' ? 'Sending…' : '发送中…',
-            successLabel: this.state.currentLang === 'en' ? 'Sent' : '已发送'
-        });
-        if (!buttonFeedback) return;
         this._commentPending = true;
+        submitBtn.disabled = true;
         try {
             await postCardComment(
                 profile.uid,
@@ -1958,14 +2011,12 @@ class ScentMateApp {
             if (this.state.cardProfile !== profile) return;
             if (input.value.trim() === text) input.value = '';
             this.showToast(t.comment_posted, 'success');
-            buttonFeedback.success(this.state.currentLang === 'en' ? 'Sent' : '已发送');
             await this.renderCardSocial();
         } catch (error) {
             this.showToast(t.comment_failed, 'error');
-            buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
             this._commentPending = false;
-            if (!this.currentUser?.emailVerified) submitBtn.disabled = true;
+            submitBtn.disabled = !this.currentUser?.emailVerified;
         }
     }
 
@@ -2004,7 +2055,9 @@ class ScentMateApp {
         container.innerHTML = `<div class="collection-empty">${isEn ? 'Loading public collections...' : '正在加载公开收藏夹...'}</div>`;
 
         try {
+            const session = this.collectionSession;
             const publicUsers = await loadPublicUsers(this.currentUser);
+            if (session !== this.collectionSession) return;
             this.state.publicUsers = publicUsers;
 
             if (publicUsers.length === 0) {
@@ -2023,21 +2076,20 @@ class ScentMateApp {
             }
             const myNotesArray = Array.from(myNotes);
             const canScoreMatches = this.currentUser && myNotesArray.length > 0;
-            const ownPublicEntries = this.currentUser
-                ? publicUsers.filter(item => item.uid === this.currentUser.uid)
-                : [];
 
             if (!this.currentUser || myNotesArray.length === 0) {
                 container.innerHTML = `<div class="social-hint">${this.escapeHtml(!this.currentUser ? t.guest_hint : t.no_perfume_tip)}</div>`;
             } else {
                 container.innerHTML = '';
             }
-            if (this.currentUser && (!this.communityVisible || ownPublicEntries.length === 0)) {
+
+            if (this.currentUser && this.collectionSession.status === 'ready' &&
+                    (!this.communityVisible || !this.getOwnedCollections().some(item => item.shareScope !== 'private'))) {
                 const status = document.createElement('div');
                 status.className = 'social-hint';
                 status.textContent = !this.communityVisible
-                    ? (isEn ? 'Your community profile is hidden. Turn it on in Account Settings.' : '你的社区主页目前隐藏，可在「账户设置」中开启。')
-                    : (isEn ? 'No collection is shared yet. Choose “Set sharing” on a collection.' : '你还没有发布收藏夹，可在「气味收藏夹」设置公开范围。');
+                    ? (isEn ? 'Your community profile is hidden.' : '你的社区主页目前隐藏。')
+                    : (isEn ? 'No collection is shared yet.' : '你还没有分享收藏夹。');
                 container.appendChild(status);
             }
 
@@ -2063,8 +2115,8 @@ class ScentMateApp {
                     m.publicCardEnabled ? `<span class="social-badge">${this.escapeHtml(t.public_card)}</span>` : ''
                 ].join('');
                 const actions = [
-                    m.publicCollectionEnabled ? `<button class="btn-outline social-action-btn" data-action="collection" data-user="${m.uid}" data-collection-id="${m.collectionId}">${this.escapeHtml(t.view_collection)}</button>` : '',
-                    m.publicCardEnabled ? `<button class="btn-outline social-action-btn" data-action="card" data-user="${m.uid}" data-collection-id="${m.collectionId}">${this.escapeHtml(t.view_card)}</button>` : ''
+                    m.publicCollectionEnabled ? `<button class="btn-outline social-action-btn" data-action="collection" data-user="${m.uid}">${this.escapeHtml(t.view_collection)}</button>` : '',
+                    m.publicCardEnabled ? `<button class="btn-outline social-action-btn" data-action="card" data-user="${m.uid}">${this.escapeHtml(t.view_card)}</button>` : ''
                 ].join('');
 
                 el.innerHTML = `
@@ -2087,8 +2139,7 @@ class ScentMateApp {
 
             container.querySelectorAll('.social-action-btn').forEach(btn => {
                 btn.addEventListener('click', () => {
-                    const user = matches.find(item => item.uid === btn.getAttribute('data-user')
-                        && item.collectionId === btn.getAttribute('data-collection-id'));
+                    const user = matches.find(item => item.uid === btn.getAttribute('data-user'));
                     if (!user) return;
                     if (btn.getAttribute('data-action') === 'collection') this.openPublicCollection(user);
                     if (btn.getAttribute('data-action') === 'card') this.openSocialCard(user);

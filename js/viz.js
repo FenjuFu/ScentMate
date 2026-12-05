@@ -126,7 +126,7 @@ export class ScentVisualization {
                     ? `<div style="margin-top:6px;color:#555;"><span style="color:#999;">${isEn ? 'In your collection' : '来自你收藏夹'}：</span>${perfumeList.map(name => this.app.escapeHtml(name)).join('<span style="color:#bbb;"> · </span>')}</div>`
                     : '';
                 tooltip.style("opacity", 1)
-                       .html(`<strong>${this.app.escapeHtml(sourceDisplay)} & ${this.app.escapeHtml(targetDisplay)}</strong><br/>${coOccurLabel}<br/>${this.generatePairingDesc(sourceId, targetId)}${perfumeBlock}`)
+                       .html(`<strong>${this.app.escapeHtml(sourceDisplay)} & ${this.app.escapeHtml(targetDisplay)}</strong><br/>${this.app.escapeHtml(coOccurLabel)}<br/>${this.app.escapeHtml(this.generatePairingDesc(sourceId, targetId))}${perfumeBlock}`)
                        .style("left", (event.pageX + 10) + "px")
                        .style("top", (event.pageY - 10) + "px");
                 if (!this.isLinkSelected(d)) {
@@ -193,7 +193,7 @@ export class ScentVisualization {
                 const displayDesc = isEn ? "Unique scent ingredient." : desc;
 
                 tooltip.style("opacity", 1)
-                       .html(`<strong>${displayName}</strong><br/>${displayDesc}<br/><span style='color:#666;font-size:12px'>${isEn ? 'Count' : '出现'} ${d.count} ${isEn ? '' : '次'}</span>`)
+                       .html(`<strong>${this.app.escapeHtml(displayName)}</strong><br/>${this.app.escapeHtml(displayDesc)}<br/><span style='color:#666;font-size:12px'>${isEn ? 'Count' : '出现'} ${Number(d.count) || 0} ${isEn ? '' : '次'}</span>`)
                        .style("left", (event.pageX + 10) + "px")
                        .style("top", (event.pageY - 10) + "px");
                 if (!this.selectedNotes.has(d.id)) {
@@ -225,11 +225,11 @@ export class ScentVisualization {
     renderStats(data) {
         const t = this.app.getTranslation().card;
         const isEn = this.app.state.currentLang === 'en';
-        const perfumeCount = this.app.getActiveCardPerfumes().length;
+        const perfumeCount = this.app.getActiveCardProfile()?.publicPerfumeCount ?? this.app.getActiveCardPerfumes().length;
         
         const topScents = [...data.nodes].sort((a,b) => b.count - a.count).slice(0, 3);
         document.getElementById('stat-top-scents').innerHTML = topScents.map(n => 
-            `<li><span>${isEn ? (SCENT_TRANSLATIONS[n.id] || n.id) : n.id}</span> <span class="stat-val">${n.count}</span></li>`
+            `<li><span>${this.app.escapeHtml(isEn ? (SCENT_TRANSLATIONS[n.id] || n.id) : n.id)}</span> <span class="stat-val">${Number(n.count) || 0}</span></li>`
         ).join('');
 
         const topPairs = [...data.links].sort((a,b) => b.value - a.value).slice(0, 3);
@@ -238,7 +238,7 @@ export class ScentVisualization {
             const target = l.target.id || l.target;
             const sName = isEn ? (SCENT_TRANSLATIONS[s] || s) : s;
             const tName = isEn ? (SCENT_TRANSLATIONS[target] || target) : target;
-            return `<li><span>${sName} & ${tName}</span> <span class="stat-val">${l.value}</span></li>`;
+            return `<li><span>${this.app.escapeHtml(sName)} & ${this.app.escapeHtml(tName)}</span> <span class="stat-val">${Number(l.value) || 0}</span></li>`;
         }).join('');
 
         document.getElementById('stat-overview').innerHTML = `

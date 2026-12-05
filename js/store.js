@@ -1,5 +1,5 @@
 import { db, isFirebaseConfigured } from './firebase-config.js';
-import { collection, doc, getDoc, getDocs, query, setDoc, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit, writeBatch } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
+import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 const LS_KEY = 'scent_collections';
 const LEGACY_LS_KEY = 'scent_perfumes';
@@ -101,19 +101,25 @@ function saveLocal(collections) {
     localStorage.setItem(LS_KEY, JSON.stringify(collections));
 }
 
-function collectUniqueNotes(perfumes = []) {
-    const notes = new Set();
-    perfumes.forEach((perfume) => {
-        perfume.notes?.top?.forEach(note => notes.add(note));
-        perfume.notes?.middle?.forEach(note => notes.add(note));
-        perfume.notes?.base?.forEach(note => notes.add(note));
-    });
-    return Array.from(notes);
+function noteNames(values) {
+    return Array.isArray(values) ? values.filter(note => typeof note === 'string') : [];
+}
+
+function publicCardPerfume(perfume) {
+    const notes = perfume?.notes || {};
+    return {
+        name: String(perfume?.name || ''),
+        notes: {
+            top: noteNames(notes.top),
+            middle: noteNames(notes.middle),
+            base: noteNames(notes.base)
+        }
+    };
 }
 
 function buildScentNetwork(perfumes = []) {
-    const nodeCounts = {};
-    const linkCounts = {};
+    const nodeCounts = Object.create(null);
+    const linkCounts = Object.create(null);
 
     perfumes.forEach((perfume) => {
         const uniqueNotes = [...new Set([
@@ -128,7 +134,7 @@ function buildScentNetwork(perfumes = []) {
 
         for (let i = 0; i < uniqueNotes.length; i += 1) {
             for (let j = i + 1; j < uniqueNotes.length; j += 1) {
-                const key = [uniqueNotes[i], uniqueNotes[j]].sort().join('-');
+                const key = JSON.stringify([uniqueNotes[i], uniqueNotes[j]].sort());
                 linkCounts[key] = (linkCounts[key] || 0) + 1;
             }
         }
@@ -137,7 +143,7 @@ function buildScentNetwork(perfumes = []) {
     return {
         nodes: Object.entries(nodeCounts).map(([id, count]) => ({ id, count })),
         links: Object.entries(linkCounts).map(([key, value]) => {
-            const [source, target] = key.split('-');
+            const [source, target] = JSON.parse(key);
             return { source, target, value };
         })
     };
@@ -147,8 +153,8 @@ function buildPublicCollectionFields(collectionData) {
     const collection = createCollection(collectionData);
     if (collection.shareScope === 'private') return null;
 
-    const publicNotes = collectUniqueNotes(collection.perfumes);
-    const cardNetwork = buildScentNetwork(collection.perfumes);
+    const cardNetwork = buildScentNetwork(collection.perfumes.map(publicCardPerfume));
+    const publicNotes = cardNetwork.nodes.map(node => node.id);
     return {
         collectionId: collection.id,
         collectionName: collection.name,
@@ -173,7 +179,7 @@ function buildPublicCollectionFields(collectionData) {
 }
 
 function buildPublicDocFields(user, collections = [], communityVisible = true) {
-    const publicCollections = normalizeCollections(collections).map(buildPublicCollectionFields).filter(Boolean);
+    const publicCollections = communityVisible ? normalizeCollections(collections).map(buildPublicCollectionFields).filter(Boolean) : [];
     const aggregateNotes = new Set();
     let aggregatePerfumes = 0;
 
@@ -207,7 +213,7 @@ export function readLocalRecoverySources() {
 
 // Compare the fields that a collection save replaces. Ignore profile-only edits.
 function collectionVersion(data = {}) {
-    const value = data.collections ?? data.perfumes ?? null;
+    const value = [data.collections ?? data.perfumes ?? null, data.communityVisible ?? null];
     return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
         ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]))
         : item);
@@ -229,9 +235,11 @@ async function readCollectionDocument(ref, user) {
 }
 
 export async function loadPerfumes(user, defaults) {
+    if (!isFirebaseConfigured || !user) return { collections: createSeedCollections([]), communityVisible: false, version: null };
     const ref = doc(db, 'users', user.uid);
-    const snap = await getDoc(ref);
+    const snap = await readCollectionDocument(ref, user);
     const data = snap.exists() ? snap.data() : {};
+    const version = collectionVersion(data);
 
     if (Array.isArray(data.collections)) {
         const collections = normalizeCollections(data.collections);
@@ -239,20 +247,15 @@ export async function loadPerfumes(user, defaults) {
         const communityVisible = typeof data.communityVisible === 'boolean'
             ? data.communityVisible
             : hasPublishedCollection;
-        return { collections, communityVisible };
+        return { collections, communityVisible, version };
     }
 
     const ownsDefaultCollection = user.emailVerified && user.email === DEFAULT_COLLECTION_OWNER_EMAIL;
     const legacyPerfumes = Array.isArray(data.perfumes) ? data.perfumes : [];
     const recoverDefaults = ownsDefaultCollection && legacyPerfumes.length === 0 && !data[OWNER_COLLECTION_RECOVERY_FLAG];
     const collections = createSeedCollections(recoverDefaults ? defaults : legacyPerfumes);
-    if (Array.isArray(data.perfumes)) {
-        await setDoc(ref, {
-            collections,
-            ...(recoverDefaults ? { [OWNER_COLLECTION_RECOVERY_FLAG]: true } : {})
-        }, { merge: true });
-    }
-    return { collections, communityVisible: false };
+    if (data.collections != null || (data.perfumes != null && !Array.isArray(data.perfumes))) throw new Error('invalid-collection-data');
+    return { collections, communityVisible: false, version };
 }
 
 export async function loadPublicUsers(currentUser = null) {
@@ -276,11 +279,11 @@ export async function loadPublicUsers(currentUser = null) {
             publicCollectionEnabled: !!entry.publicCollectionEnabled,
             publicCardEnabled: !!entry.publicCardEnabled,
             publicPerfumeCount: Number.isFinite(entry.publicPerfumeCount) ? entry.publicPerfumeCount : 0,
-            publicNoteSummary: Array.isArray(entry.publicNoteSummary) ? entry.publicNoteSummary : [],
+            publicNoteSummary: noteNames(entry.publicNoteSummary),
             publicCollectionPerfumes: Array.isArray(entry.publicCollectionPerfumes) ? entry.publicCollectionPerfumes : [],
             publicCardNetwork: entry.publicCardNetwork && Array.isArray(entry.publicCardNetwork.nodes)
                 ? entry.publicCardNetwork
-                : buildScentNetwork(Array.isArray(entry.publicCardPerfumes) ? entry.publicCardPerfumes : []),
+                : buildScentNetwork((Array.isArray(entry.publicCardPerfumes) ? entry.publicCardPerfumes : []).map(publicCardPerfume)),
             cardTitle: entry.cardTitle || '',
             cardQuote: entry.cardQuote || '',
             musicId: entry.musicId || '',
@@ -354,14 +357,25 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
         where('collectionId', '==', collectionId)
     ];
     // Rules require the query itself to exclude other authors' hidden comments.
-    // Equality filters use index merging, avoiding a new compound sort index.
-    const requests = [getDocs(query(ref, ...cardFilters, where('isHidden', '==', false)))];
+    const maxComments = 80;
+    async function readNewest(filters) {
+        try {
+            return await getDocs(query(ref, ...cardFilters, ...filters,
+                orderBy('createdAt', 'desc'), limit(maxComments)));
+        } catch (error) {
+            // A bounded equality read still works while the composite index is being built.
+            const snapshot = await getDocs(query(ref, ...cardFilters, ...filters, limit(maxComments + 1)));
+            if (snapshot.size > maxComments) throw error;
+            return snapshot;
+        }
+    }
+    const requests = [readNewest([where('isHidden', '==', false)])];
     if (currentUid) {
-        requests.push(getDocs(query(ref, ...cardFilters,
-            where('isHidden', '==', true), where('authorUid', '==', currentUid))));
+        requests.push(readNewest([where('isHidden', '==', true), where('authorUid', '==', currentUid)])
+            .catch(() => null));
     }
     const snapshots = await Promise.all(requests);
-    return snapshots.flatMap(snap => snap.docs)
+    return snapshots.filter(Boolean).flatMap(snap => snap.docs)
         .map(item => {
             const data = item.data() || {};
             const reportedBy = Array.isArray(data.reportedBy) ? data.reportedBy : [];
@@ -383,8 +397,8 @@ export async function loadCardComments(ownerUid, collectionId, currentUid = null
             };
         })
         .filter(Boolean)
-        .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
-        .slice(0, 80);
+        .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .slice(0, maxComments);
 }
 
 export async function postCardComment(ownerUid, collectionId, currentUser, text, displayName, photoURL = '') {
@@ -423,22 +437,19 @@ export async function deleteCardComment(commentId) {
     await deleteDoc(ref);
 }
 
-export async function savePerfumes(user, collections, { communityVisible = false, syncPublic = false } = {}) {
+export async function savePerfumes(user, collections, { communityVisible, syncPublic }, expectedVersion) {
     const normalizedCollections = normalizeCollections(collections);
-    if (isFirebaseConfigured && user) {
-        const batch = writeBatch(db);
-        // The owner document is the source of truth for every collection, including private ones.
-        batch.set(doc(db, 'users', user.uid), {
-            collections: normalizedCollections,
-            communityVisible: !!communityVisible,
-            ...(user.email === DEFAULT_COLLECTION_OWNER_EMAIL ? { [OWNER_COLLECTION_RECOVERY_FLAG]: true } : {}),
+    const ref = doc(db, 'users', user.uid);
+    await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (collectionVersion(snap.data()) !== expectedVersion) throw new Error('collection-conflict');
+        tx.set(ref, {
+            collections: normalizedCollections, communityVisible,
+            ...(user.emailVerified && user.email === DEFAULT_COLLECTION_OWNER_EMAIL ? { [OWNER_COLLECTION_RECOVERY_FLAG]: true } : {})
         }, { merge: true });
-        // The community document is a derived copy and changes only on publish or visibility updates.
         if (syncPublic) {
-            batch.set(doc(db, PUBLIC_PROFILES_COLLECTION, user.uid), buildPublicDocFields(user, normalizedCollections, communityVisible), { merge: true });
+            tx.set(doc(db, PUBLIC_PROFILES_COLLECTION, user.uid), buildPublicDocFields(user, normalizedCollections, communityVisible));
         }
-        await batch.commit();
-    } else {
-        saveLocal(normalizedCollections);
-    }
+    });
+    return collectionVersion({ collections: normalizedCollections, communityVisible });
 }
