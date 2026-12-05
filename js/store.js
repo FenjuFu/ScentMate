@@ -217,13 +217,14 @@ export async function loadPerfumes(user, defaults, defaultSettings = DEFAULT_VIS
             }
         }
 
+        const settings = snap.exists() ? normalizeVisibilitySettings(snap.data()) : defaultSettings;
         const seededCollections = user.email === DEFAULT_COLLECTION_OWNER_EMAIL
-            ? createSeedCollections(defaults, defaultSettings)
-            : createSeedCollections([], defaultSettings);
+            ? createSeedCollections(defaults, settings)
+            : createSeedCollections([], settings);
         if (snap.exists() && (snap.data().collections != null || snap.data().perfumes != null)) {
             throw new Error('invalid-collection-data');
         }
-        return { collections: seededCollections, version: collectionVersion(), settings: defaultSettings };
+        return { collections: seededCollections, version: collectionVersion(), settings };
     }
 
     return { collections: createSeedCollections([], defaultSettings), version: null, settings: defaultSettings };
