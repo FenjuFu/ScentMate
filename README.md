@@ -59,11 +59,11 @@ open http://localhost:4321
 | `AI_API_KEY` | 上面服务的 API Key |
 | `AI_MODEL` | 模型名（例如 `gpt-4o-mini`） |
 | `AI_SEARCH_BASE_URL` | （可选）联网检索专用 base URL，如 `https://api.perplexity.ai` 或同一 OpenAI base URL |
-| `AI_SEARCH_API_KEY` | （可选）联网检索专用 API Key，缺省时复用 `AI_API_KEY` |
-| `AI_SEARCH_MODEL` | （可选）联网检索专用模型，如 `sonar-pro`、`sonar`、`gpt-4o-search-preview` |
+| `AI_SEARCH_API_KEY` | 联网检索服务的 API Key；与默认服务使用同一基地址时可复用 `AI_API_KEY` |
+| `AI_SEARCH_MODEL` | 联网检索模型，如 OpenAI 的 `gpt-5-search-api` 或 Perplexity 的 `sonar-pro` |
 | `GITHUB_TOKEN` | 用于「意见反馈」自动创建 Issue 的 PAT（`public_repo` 权限即可） |
 
-只有同时设置了 `AI_SEARCH_BASE_URL` 和 `AI_SEARCH_MODEL` 时，AI 自动识别成分才会走联网检索路径，其他 AI 功能（名片、顾问、组合搜索）仍用默认 chat completions。
+香水顾问通过联网检索核对品牌和产品，再由默认模型结合收藏夹生成回答，页面展示可点击的来源。仅分析收藏夹风格、场合等问题时直接使用默认模型。顾问需要联网时，检索失败或缺少来源会显示重试提示。「自动识别成分」也支持这组搜索配置。
 
 Firebase 配置写在 [js/firebase-config.js](js/firebase-config.js)。
 
