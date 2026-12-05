@@ -1633,6 +1633,8 @@ class ScentMateApp {
     }
 
     async renderCardSocial() {
+        const requestId = (this._cardSocialRequestId || 0) + 1;
+        this._cardSocialRequestId = requestId;
         this.bindCardSocialOnce();
         const block = document.getElementById('card-social');
         const profile = this.state.cardProfile;
@@ -1668,14 +1670,36 @@ class ScentMateApp {
         }
 
         const currentUid = this.currentUser?.uid || null;
-        const [likeState, comments] = await Promise.all([
+        const isCurrentRequest = () => requestId === this._cardSocialRequestId &&
+            this.state.cardProfile === profile && (this.currentUser?.uid || null) === currentUid;
+        const isEn = this.state.currentLang === 'en';
+        commentsCount.textContent = '…';
+        commentsList.textContent = isEn ? 'Loading comments…' : '正在加载留言…';
+        likeCount.textContent = '…';
+        likeBtn.removeAttribute('aria-pressed');
+        const [likeState, commentResult] = await Promise.allSettled([
             loadCardLikes(profile.uid, profile.collectionId, currentUid),
             loadCardComments(profile.uid, profile.collectionId, currentUid)
         ]);
-
-        likeCount.textContent = String(likeState.count || 0);
-        likeBtn.setAttribute('aria-pressed', likeState.likedByMe ? 'true' : 'false');
-
+        if (!isCurrentRequest()) return;
+        if (likeState.status === 'fulfilled') {
+            likeCount.textContent = String(likeState.value.count || 0);
+            likeBtn.setAttribute('aria-pressed', likeState.value.likedByMe ? 'true' : 'false');
+        } else {
+            likeCount.textContent = '—';
+        }
+        if (commentResult.status === 'rejected') {
+            commentsCount.textContent = '—';
+            commentsList.textContent = isEn ? 'Comments could not load. ' : '留言加载失败。';
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn-secondary';
+            retry.textContent = isEn ? 'Retry' : '重试';
+            retry.addEventListener('click', () => this.renderCardSocial());
+            commentsList.appendChild(retry);
+            return;
+        }
+        const comments = commentResult.value;
         commentsCount.textContent = String(comments.length || 0);
         if (comments.length === 0) {
             commentsList.innerHTML = `<div class="card-comments-empty">${this.escapeHtml(t.comments_empty)}</div>`;
@@ -1735,6 +1759,7 @@ class ScentMateApp {
     }
 
     async handleCardCommentSubmit() {
+        if (this._commentPending) return;
         const profile = this.state.cardProfile;
         const t = this.getTranslation().social_card;
         if (!profile?.uid || !profile?.collectionId) return;
@@ -1749,6 +1774,7 @@ class ScentMateApp {
             this.showToast(t.comment_too_short, 'error');
             return;
         }
+        this._commentPending = true;
         submitBtn.disabled = true;
         try {
             await postCardComment(
@@ -1759,12 +1785,14 @@ class ScentMateApp {
                 this.auth.displayName(this.currentUser),
                 this.currentUser.photoURL || ''
             );
-            input.value = '';
+            if (this.state.cardProfile !== profile) return;
+            if (input.value.trim() === text) input.value = '';
             this.showToast(t.comment_posted, 'success');
             await this.renderCardSocial();
         } catch (error) {
             this.showToast(t.comment_failed, 'error');
         } finally {
+            this._commentPending = false;
             submitBtn.disabled = !this.currentUser?.emailVerified;
         }
     }
