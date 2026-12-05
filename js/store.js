@@ -99,14 +99,8 @@ function saveLocal(collections) {
     localStorage.setItem(LS_KEY, JSON.stringify(collections));
 }
 
-function collectUniqueNotes(perfumes = []) {
-    const notes = new Set();
-    perfumes.forEach((perfume) => {
-        perfume.notes?.top?.forEach(note => notes.add(note));
-        perfume.notes?.middle?.forEach(note => notes.add(note));
-        perfume.notes?.base?.forEach(note => notes.add(note));
-    });
-    return Array.from(notes);
+function noteNames(values) {
+    return Array.isArray(values) ? values.filter(note => typeof note === 'string') : [];
 }
 
 function publicCardPerfume(perfume) {
@@ -114,9 +108,9 @@ function publicCardPerfume(perfume) {
     return {
         name: String(perfume?.name || ''),
         notes: {
-            top: Array.isArray(notes.top) ? cloneValue(notes.top) : [],
-            middle: Array.isArray(notes.middle) ? cloneValue(notes.middle) : [],
-            base: Array.isArray(notes.base) ? cloneValue(notes.base) : []
+            top: noteNames(notes.top),
+            middle: noteNames(notes.middle),
+            base: noteNames(notes.base)
         }
     };
 }
@@ -126,7 +120,8 @@ function buildPublicCollectionFields(collectionData) {
     const isPublic = collection.publicCollectionEnabled || collection.publicCardEnabled;
     if (!isPublic) return null;
 
-    const publicNotes = collectUniqueNotes(collection.perfumes);
+    const cardPerfumes = collection.perfumes.map(publicCardPerfume);
+    const publicNotes = [...new Set(cardPerfumes.flatMap(({ notes }) => [...notes.top, ...notes.middle, ...notes.base]))];
     return {
         collectionId: collection.id,
         collectionName: collection.name,
@@ -138,7 +133,7 @@ function buildPublicCollectionFields(collectionData) {
         // A public card only needs display data. Full perfume records stay private
         // unless the collection itself is also public.
         publicCardPerfumes: collection.publicCardEnabled
-            ? collection.perfumes.map(publicCardPerfume)
+            ? cardPerfumes
             : [],
         cardTitle: collection.cardTitle || '',
         cardQuote: collection.cardQuote || '',
@@ -296,7 +291,7 @@ export async function loadPublicUsers(currentUser = null) {
             publicCollectionEnabled: !!entry.publicCollectionEnabled,
             publicCardEnabled: !!entry.publicCardEnabled,
             publicPerfumeCount: Number.isFinite(entry.publicPerfumeCount) ? entry.publicPerfumeCount : 0,
-            publicNoteSummary: Array.isArray(entry.publicNoteSummary) ? entry.publicNoteSummary : [],
+            publicNoteSummary: noteNames(entry.publicNoteSummary),
             publicCollectionPerfumes: Array.isArray(entry.publicCollectionPerfumes) ? entry.publicCollectionPerfumes : [],
             publicCardPerfumes: Array.isArray(entry.publicCardPerfumes)
                 ? entry.publicCardPerfumes.map(publicCardPerfume)
