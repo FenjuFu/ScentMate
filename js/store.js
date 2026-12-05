@@ -1,5 +1,5 @@
 import { db, isFirebaseConfigured } from './firebase-config.js';
-import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
+import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 const LS_KEY = 'scent_collections';
 const LEGACY_LS_KEY = 'scent_perfumes';
@@ -350,47 +350,43 @@ export async function toggleCardLike(ownerUid, collectionId, currentUser) {
 
 export async function loadCardComments(ownerUid, collectionId, currentUid = null) {
     if (!isFirebaseConfigured || !ownerUid || !collectionId) return [];
-    try {
-        const ref = collection(db, CARD_COMMENTS_COLLECTION);
-        const cardFilters = [
-            where('cardOwnerUid', '==', ownerUid),
-            where('collectionId', '==', collectionId)
-        ];
-        // Rules require the query itself to exclude other authors' hidden comments.
-        // Equality filters use index merging, avoiding a new compound sort index.
-        const requests = [getDocs(query(ref, ...cardFilters, where('isHidden', '==', false)))];
-        if (currentUid) {
-            requests.push(getDocs(query(ref, ...cardFilters,
-                where('isHidden', '==', true), where('authorUid', '==', currentUid))));
-        }
-        const snapshots = await Promise.all(requests);
-        return snapshots.flatMap(snap => snap.docs)
-            .map(item => {
-                const data = item.data() || {};
-                const reportedBy = Array.isArray(data.reportedBy) ? data.reportedBy : [];
-                const isHidden = !!data.isHidden;
-                const isAuthor = currentUid && data.authorUid === currentUid;
-                if (isHidden && !isAuthor) return null;
-                return {
-                    id: item.id,
-                    cardOwnerUid: data.cardOwnerUid,
-                    collectionId: data.collectionId,
-                    authorUid: data.authorUid,
-                    authorName: data.authorName || 'Scent Explorer',
-                    authorPhotoURL: data.authorPhotoURL || '',
-                    text: data.text || '',
-                    createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' ? data.createdAt : Date.now()),
-                    isHidden,
-                    reportedByMe: currentUid ? reportedBy.includes(currentUid) : false,
-                    isAuthor
-                };
-            })
-            .filter(Boolean)
-            .sort((a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id))
-            .slice(0, 80);
-    } catch (error) {
-        throw error;
+    const ref = collection(db, CARD_COMMENTS_COLLECTION);
+    const cardFilters = [
+        where('cardOwnerUid', '==', ownerUid),
+        where('collectionId', '==', collectionId)
+    ];
+    // Rules require the query itself to exclude other authors' hidden comments.
+    const newest = [orderBy('createdAt', 'desc'), limit(80)];
+    const requests = [getDocs(query(ref, ...cardFilters, where('isHidden', '==', false), ...newest))];
+    if (currentUid) {
+        requests.push(getDocs(query(ref, ...cardFilters,
+            where('isHidden', '==', true), where('authorUid', '==', currentUid), ...newest)));
     }
+    const snapshots = await Promise.all(requests);
+    return snapshots.flatMap(snap => snap.docs)
+        .map(item => {
+            const data = item.data() || {};
+            const reportedBy = Array.isArray(data.reportedBy) ? data.reportedBy : [];
+            const isHidden = !!data.isHidden;
+            const isAuthor = currentUid && data.authorUid === currentUid;
+            if (isHidden && !isAuthor) return null;
+            return {
+                id: item.id,
+                cardOwnerUid: data.cardOwnerUid,
+                collectionId: data.collectionId,
+                authorUid: data.authorUid,
+                authorName: data.authorName || 'Scent Explorer',
+                authorPhotoURL: data.authorPhotoURL || '',
+                text: data.text || '',
+                createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' ? data.createdAt : Date.now()),
+                isHidden,
+                reportedByMe: currentUid ? reportedBy.includes(currentUid) : false,
+                isAuthor
+            };
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+        .slice(0, 80);
 }
 
 export async function postCardComment(ownerUid, collectionId, currentUser, text, displayName, photoURL = '') {
