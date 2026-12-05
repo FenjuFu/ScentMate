@@ -16,6 +16,24 @@ function getEnv(name) {
     return String(process.env[name] || '').trim();
 }
 
+function researchResult(products, legacy) {
+    if (!legacy) return { products };
+    return {
+        citations: products.map(p => ({ url: p.url, title: p.brand + ' · ' + p.name })),
+        choices: [{ message: { role: 'assistant', content: JSON.stringify(products) } }]
+    };
+}
+
+// The collection's three-fragrance shortcut can retrieve a complete, verified
+// brand shortlist locally. Spark still personalizes the answer in the next call.
+function shortcutProducts(question) {
+    const match = /^(?:根据这一收藏夹的口味推荐三款 (.+?) 的香水|Recommend three (.+?) perfumes for this collection's taste)[.!。]?$/i.exec(question.trim());
+    if (!match) return [];
+    const brand = (match[1] || match[2]).toLowerCase();
+    const products = references.filter(p => p.brand.toLowerCase() === brand);
+    return products.length === 3 ? products : [];
+}
+
 function resolveProvider(wantsSearch) {
     const defaultBase = getEnv('AI_BASE_URL').replace(/\/$/, '');
     const defaultKey = getEnv('AI_API_KEY');
@@ -49,8 +67,15 @@ export default async function handler(req, res) {
 
     const body = readJsonBody(req);
     const wantsSearch = body.search === true;
-    const advisorResearch = body.advisorResearch === true;
-    const sparkLookup = advisorResearch || body.ingredientLookup === true;
+    const messages = Array.isArray(body.messages) ? body.messages : [];
+    const last = messages.at(-1);
+    const legacyAdvisor = wantsSearch && body.requireSources === true;
+    const legacyInput = wantsSearch && !legacyAdvisor && typeof last?.content === 'string'
+        ? readJsonBody({ body: last.content }) : null;
+    const lookup = body.ingredientLookup === true ? body :
+        (typeof legacyInput?.name === 'string' && typeof legacyInput.brand === 'string' ? legacyInput : null);
+    const advisorResearch = body.advisorResearch === true || legacyAdvisor;
+    const sparkLookup = advisorResearch || Boolean(lookup);
     const provider = resolveProvider(wantsSearch && !sparkLookup);
     const { baseURL, apiKey, model, mode } = provider;
     if (!advisorResearch && body.requireSources && (mode !== 'search' || !getEnv('AI_SEARCH_MODEL'))) {
@@ -71,15 +96,18 @@ export default async function handler(req, res) {
         });
     }
 
-    const messages = Array.isArray(body.messages) ? body.messages : [];
     const temperature = Number.isFinite(body.temperature) ? body.temperature : 0.9;
 
     if (messages.length === 0) {
         return res.status(400).json({ error: 'messages is required' });
     }
+    if (advisorResearch && last?.role === 'user' && typeof last.content === 'string') {
+        const shortlist = shortcutProducts(last.content);
+        if (shortlist.length) return res.status(200).json(researchResult(shortlist, legacyAdvisor));
+    }
 
     const upstreamBody = { model, messages };
-    const noteReference = body.ingredientLookup && ingredientReference(body.brand, body.name);
+    const noteReference = lookup && ingredientReference(lookup.brand, lookup.name);
     if (noteReference) {
         upstreamBody.messages = [
             ...messages.slice(0, -1),
@@ -134,24 +162,24 @@ export default async function handler(req, res) {
 
         if (advisorResearch) {
             const products = await verifiedProducts(data?.choices?.[0]?.message?.content || '');
-            return res.status(200).json({ products });
+            return res.status(200).json(researchResult(products, legacyAdvisor));
         }
-        if (body.ingredientLookup && data.choices?.[0]?.message) {
+        if (lookup && data.choices?.[0]?.message) {
             const message = data.choices[0].message;
             let parsed;
             try { parsed = JSON.parse(message.content.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch { /* No usable candidate. */ }
             const [source] = noteReference ? [noteReference] : await verifiedProducts(JSON.stringify([{
                 brand: parsed?.brand_canonical, name: parsed?.name_canonical, url: parsed?.source_url
             }]));
-            data.citations = source ? [source.url] : [];
+            data.citations = source ? [source.url, ...(source.pyramidSource ? [source.pyramidSource] : [])] : [];
             if (source?.pyramid) {
                 message.content = JSON.stringify({
                     brand_canonical: source.brand, name_canonical: source.name,
-                    summary: body.lang === 'en' ? source.notes : source.notesZh,
+                    summary: lookup.lang === 'en' ? source.notes : source.notesZh,
                     confidence: 'high', ...source.pyramid
                 });
             } else if (source?.notes) {
-                const summary = body.lang === 'en' ? 'Published notes (no documented layers): ' + source.notes : '官网列出的香调（未分前中后调）：' + source.notesZh;
+                const summary = lookup.lang === 'en' ? 'Published notes (no documented layers): ' + source.notes : '官网列出的香调（未分前中后调）：' + source.notesZh;
                 message.content = JSON.stringify({ brand_canonical: source.brand, name_canonical: source.name, summary, confidence: 'high', top: [], middle: [], base: [] });
             } else if (!source || parsed?.confidence !== 'high') {
                 // An unordered brand note list cannot substantiate a top/heart/base pyramid.
