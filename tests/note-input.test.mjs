@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseScentNotes } from '../js/note-input.js';
+import { selectImageNoteText } from '../js/image-notes.js';
 
 test('unlabelled English notes use the same identifiers as the picker', () => {
     const notes = parseScentNotes('Grapefruit, Pepper, Geranium.');
@@ -15,8 +16,23 @@ test('bilingual headings, repeated layers and custom notes retain their assignme
     assert.deepEqual([...notes.base], ['檀香木']);
 });
 
-test('Chinese voice text can contain adjacent notes without duplicating shorter notes', () => {
+test('Chinese text can contain adjacent notes without duplicating shorter notes', () => {
     const notes = parseScentNotes('开场有粉红胡椒和香柠檬，后调是雪松。');
     assert.deepEqual([...notes.top].sort(), ['粉红胡椒', '香柠檬'].sort());
     assert.deepEqual([...notes.base], ['雪松']);
+});
+
+test('OCR removes spaces within Chinese notes and preserves their layers', () => {
+    const { text, knownCount } = selectImageNoteText({
+        text: '前 调：玫 瑰、茉 莉\n后 调：檀 香 木', confidence: 83
+    });
+    assert.equal(knownCount, 3);
+    assert.deepEqual([...parseScentNotes(text).base], ['檀香木']);
+});
+
+test('OCR does not fill the editor with illegible packaging text', () => {
+    assert.equal(selectImageNoteText({ text: '£23 SS aR\nj pre La Van', confidence: 81 }).text, '');
+    assert.equal(selectImageNoteText({ text: 'Top: Rose', confidence: 12 }).text, '');
+    assert.equal(selectImageNoteText({ text: 'Heart Notes: Snow accord', confidence: 89 }).text,
+        'Heart Notes: Snow accord');
 });

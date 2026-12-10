@@ -36,6 +36,7 @@
             <div class="hero-actions">
                 <button class="btn-primary" id="btn-manage-collection" data-i18n="home.cta">管理我的收藏</button>
                 <button class="btn-outline" id="btn-home-card" data-i18n="home.view_card">查看我的星云</button>
+                <button class="btn-outline" type="button" data-open-advisor data-i18n="advisor.open">✨ 问 AI 顾问</button>
             </div>
         </div>
     </section>
@@ -61,6 +62,7 @@
             <div class="poetic-quote" id="card-poetic-quote">
                 “气味是无声的诗篇，在记忆的空气中低吟浅唱。”
             </div>
+            <button type="button" class="btn-primary card-advisor-trigger" data-open-advisor data-i18n="advisor.open">✨ 问 AI 顾问</button>
             <div class="music-card-block">
                 <div class="music-card-kicker" data-i18n="card.music_kicker">古典音乐配对</div>
                 <div class="music-card-title" id="card-music-title">Gymnopédie No. 1</div>
@@ -89,8 +91,6 @@
                 <ul class="stat-list" id="stat-top-pairs"></ul>
             </div>
             
-            <button type="button" class="btn-outline card-advisor-trigger" id="btn-open-advisor" data-i18n="advisor.open">✨ 问 AI 顾问</button>
-
             <div class="card-social" id="card-social" hidden>
                 <div class="card-social-likes">
                     <button type="button" class="card-like-btn" id="btn-card-like" aria-pressed="false">
@@ -187,8 +187,10 @@
 
     <!-- Social View -->
     <section id="view-social" class="view-section">
-        <h2 style="font-family: var(--brand-font-serif); margin-bottom: 30px; color: var(--brand-orange);" data-i18n="social.title">气味相投的伙伴</h2>
-        <div class="match-list" id="match-list"></div>
+        <div class="social-content">
+            <h2 data-i18n="social.title">气味相投的伙伴</h2>
+            <div class="match-list" id="match-list"></div>
+        </div>
     </section>
 
     <!-- Profile View -->
@@ -197,83 +199,75 @@
 
 <!-- Unified Add Perfume Modal -->
 <div class="modal-overlay" id="add-modal">
-    <div class="modal-content" style="width: 700px;">
+    <div class="modal-content perfume-modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-header">
             <span id="modal-title" data-i18n="modal.add_perfume">添加香水</span>
             <button class="modal-close">&times;</button>
         </div>
         
-        <div style="display:flex; gap:15px;">
-            <div class="form-group" style="flex:2;">
-                <label class="form-label" data-i18n="modal.perfume_name">香水名称</label>
-                <input type="text" class="form-input" id="input-perfume-name" placeholder="例如：大地, 蔚蓝, 5号...">
-            </div>
-            <div class="form-group" style="flex:1;">
-                <label class="form-label" data-i18n="modal.brand">品牌</label>
-                <input type="text" class="form-input" id="input-perfume-brand" placeholder="例如：Hermès...">
-            </div>
-        </div>
-
-        <div class="ai-lookup-row">
-            <button type="button" class="btn-primary ai-lookup-btn" id="btn-ai-lookup-notes" data-i18n="modal.ai_lookup">✨ AI 自动识别成分</button>
-            <button type="button" class="btn-outline ai-lookup-clear" id="btn-clear-notes" data-i18n="modal.clear_notes">一键清空</button>
-            <span class="ai-lookup-hint" id="ai-lookup-hint" data-i18n="modal.ai_lookup_hint">填好香水名称和品牌后，由 Spark-x2.6-4b 识别前、中、后调，确认后可修改。</span>
-        </div>
-
-        <div class="tabs">
-            <button class="tab-btn active" data-tab="manual" data-i18n="smart.manual">手动选择</button>
-            <button class="tab-btn" data-tab="smart" data-i18n="smart.title">智能录入（语音、图片、文本）</button>
-        </div>
-
-        <!-- Manual Picker Tab -->
-        <div id="tab-manual" class="tab-content active">
-            <div class="form-group">
-                <label class="form-label" data-i18n="modal.top_notes">前调 (Top Notes)</label>
-                <div class="note-selector-area" id="area-top">
-                    <span style="color:#ccc; font-size:13px;" id="placeholder-top" data-i18n="modal.select_placeholder">点击选择气味...</span>
-                    <div id="selected-top" style="display:contents;"></div>
+        <div class="perfume-modal-body">
+            <div class="perfume-fields">
+                <div class="form-group">
+                    <label class="form-label" data-i18n="modal.perfume_name">香水名称</label>
+                    <input type="text" class="form-input" id="input-perfume-name" placeholder="例如：大地, 蔚蓝, 5号...">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" data-i18n="modal.brand">品牌</label>
+                    <input type="text" class="form-input" id="input-perfume-brand" placeholder="例如：Hermès...">
                 </div>
             </div>
-            <div class="form-group">
-                <label class="form-label" data-i18n="modal.middle_notes">中调 (Heart Notes)</label>
-                <div class="note-selector-area" id="area-middle">
-                    <span style="color:#ccc; font-size:13px;" id="placeholder-middle" data-i18n="modal.select_placeholder">点击选择气味...</span>
-                    <div id="selected-middle" style="display:contents;"></div>
-                </div>
-            </div>
-            <div class="form-group">
-                <label class="form-label" data-i18n="modal.base_notes">后调 (Base Notes)</label>
-                <div class="note-selector-area" id="area-base">
-                    <span style="color:#ccc; font-size:13px;" id="placeholder-base" data-i18n="modal.select_placeholder">点击选择气味...</span>
-                    <div id="selected-base" style="display:contents;"></div>
-                </div>
-            </div>
-        </div>
 
-        <!-- Smart Input Tab -->
-        <div id="tab-smart" class="tab-content">
-            <div style="display:flex; gap:20px;">
-                <div style="flex:1;">
-                    <div class="smart-input-area">
-                        <button class="btn-record" id="btn-voice-record" aria-labelledby="voice-status">🎙️</button>
-                        <p id="voice-status" data-i18n="toast.voice_idle" style="margin-top:10px; font-size:14px; color:#666;">点击麦克风开始说话</p>
+            <div class="ai-lookup-row">
+                <button type="button" class="btn-primary ai-lookup-btn" id="btn-ai-lookup-notes" data-i18n="modal.ai_lookup">✨ AI 自动识别成分</button>
+                <button type="button" class="btn-outline ai-lookup-clear" id="btn-clear-notes" data-i18n="modal.clear_notes">一键清空</button>
+                <span class="ai-lookup-hint" id="ai-lookup-hint" data-i18n="modal.ai_lookup_hint">填好香水名称和品牌后，由 Spark-x2.6-4b 识别前、中、后调，确认后可修改。</span>
+            </div>
+
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="manual" data-i18n="smart.manual">手动选择</button>
+                <button class="tab-btn" data-tab="smart" data-i18n="smart.title">智能录入（图片、文本）</button>
+            </div>
+
+            <!-- Manual Picker Tab -->
+            <div id="tab-manual" class="tab-content active">
+                <div class="form-group">
+                    <label class="form-label" data-i18n="modal.top_notes">前调 (Top Notes)</label>
+                    <div class="note-selector-area" id="area-top">
+                        <span style="color:#ccc; font-size:13px;" id="placeholder-top" data-i18n="modal.select_placeholder">点击选择气味...</span>
+                        <div id="selected-top" style="display:contents;"></div>
                     </div>
                 </div>
-                <div style="flex:1;">
-                    <div class="smart-input-area">
-                        <input type="file" id="image-input" accept="image/*" style="display:none;">
-                        <label for="image-input" style="cursor:pointer; display:block;">
-                            <div style="font-size:32px; color:#ddd; margin-bottom:10px;">📷</div>
-                            <div style="font-size:14px; color:#666;" data-i18n="smart.image">选择有香调文字的图片</div>
-                        </label>
-                        <div id="image-preview"></div>
-                        <p id="image-notes-status" role="status" hidden></p>
+                <div class="form-group">
+                    <label class="form-label" data-i18n="modal.middle_notes">中调 (Heart Notes)</label>
+                    <div class="note-selector-area" id="area-middle">
+                        <span style="color:#ccc; font-size:13px;" id="placeholder-middle" data-i18n="modal.select_placeholder">点击选择气味...</span>
+                        <div id="selected-middle" style="display:contents;"></div>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" data-i18n="modal.base_notes">后调 (Base Notes)</label>
+                    <div class="note-selector-area" id="area-base">
+                        <span style="color:#ccc; font-size:13px;" id="placeholder-base" data-i18n="modal.select_placeholder">点击选择气味...</span>
+                        <div id="selected-base" style="display:contents;"></div>
                     </div>
                 </div>
             </div>
-            <div class="form-group" style="margin-top:15px;">
-                <textarea class="form-input" id="smart-input-text" rows="3" data-i18n-placeholder="smart.placeholder" placeholder="输入香调，例如：葡萄柚、胡椒、天竺葵"></textarea>
-                <button class="btn-outline" id="btn-smart-parse" data-i18n="smart.parse" style="width:100%; margin-top:10px;">解析香调</button>
+
+            <!-- Smart Input Tab -->
+            <div id="tab-smart" class="tab-content">
+                <div class="smart-input-area">
+                    <div id="image-preview" class="image-notes-preview" hidden></div>
+                    <div class="image-notes-controls">
+                        <input type="file" id="image-input" accept="image/*" hidden>
+                        <button type="button" class="btn-outline" id="btn-select-note-image" data-i18n="smart.image">选择香调图片</button>
+                        <p id="image-notes-status" role="status" data-i18n="smart.image_hint">选择包含清晰香调文字的图片。</p>
+                    </div>
+                </div>
+                <div class="form-group smart-text-group">
+                    <label for="smart-input-text" class="form-label" data-i18n="smart.text_label">香调文字</label>
+                    <textarea class="form-input" id="smart-input-text" rows="3" data-i18n-placeholder="smart.placeholder" placeholder="输入香调，例如：葡萄柚、胡椒、天竺葵"></textarea>
+                    <button type="button" class="btn-outline" id="btn-smart-parse" data-i18n="smart.parse">解析香调</button>
+                </div>
             </div>
         </div>
 
