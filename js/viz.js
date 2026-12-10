@@ -414,7 +414,7 @@ export class ScentVisualization {
         if (searchBtn) searchBtn.disabled = true;
         const request = new AbortController();
         this.comboRequest = request;
-        const timeout = setTimeout(() => request.abort(), 30000);
+        const timeout = setTimeout(() => request.abort(), 90000);
         try {
             const results = await searchPerfumesByNoteCombination(notes, this.app.state.currentLang, request.signal);
             if (this.comboRequest !== request) return;
