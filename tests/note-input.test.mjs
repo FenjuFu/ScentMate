@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseScentNotes } from '../js/note-input.js';
 import { selectImageNoteText } from '../js/image-notes.js';
+import { findImageNoteRows } from '../js/image-note-layout.js';
 
 test('unlabelled English notes use the same identifiers as the picker', () => {
     const notes = parseScentNotes('Grapefruit, Pepper, Geranium.');
@@ -35,4 +36,26 @@ test('OCR does not fill the editor with illegible packaging text', () => {
     assert.equal(selectImageNoteText({ text: 'Top: Rose', confidence: 12 }).text, '');
     assert.equal(selectImageNoteText({ text: 'Heart Notes: Snow accord', confidence: 89 }).text,
         'Heart Notes: Snow accord');
+});
+
+test('OCR locates reverse-contrast note headings and keeps their rows separate from nearby artwork', () => {
+    const width = 240;
+    const height = 180;
+    const data = new Uint8ClampedArray(width * height * 4).fill(255);
+    const paint = (x, y, w, h, shade) => {
+        for (let row = y; row < y + h; row++) {
+            data.fill(shade, 4 * (row * width + x), 4 * (row * width + x + w));
+        }
+    };
+    for (const y of [25, 75, 125]) {
+        paint(12, y, 40, 20, 0);
+        paint(18, y + 4, 24, 6, 255);
+        paint(68, y + 3, 21, 14, 80);
+        paint(98, y + 3, 25, 14, 80);
+        paint(170, y, 56, 29, 60);
+    }
+    const canvas = { width, height, getContext: () => ({ getImageData: () => ({ data }) }) };
+    const rows = findImageNoteRows(canvas);
+    assert.deepEqual(rows.map(({ label }) => label.y), [25, 75, 125]);
+    assert(rows.every(({ text }) => text.x < 68 && text.x + text.width > 122 && text.x + text.width < 170));
 });
