@@ -2,23 +2,16 @@ import { hasScentLayerHeading, parseScentNotes } from './note-input.js';
 
 const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.esm.min.js';
 
-async function prepareImage(image) {
-    const bitmap = await createImageBitmap(image);
-    try {
-        const longestSide = Math.max(bitmap.width, bitmap.height);
-        const scale = Math.min(4, Math.max(1, 1400 / longestSide), 2400 / longestSide);
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const context = canvas.getContext('2d', { alpha: false });
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.imageSmoothingQuality = 'high';
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        return canvas;
-    } finally {
-        bitmap.close();
-    }
+function prepareImage(bitmap, scale) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d', { alpha: false });
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas;
 }
 
 export function selectImageNoteText({ text, confidence }) {
@@ -36,6 +29,12 @@ export function selectImageNoteText({ text, confidence }) {
     return { text: '', knownCount: 0, confidence: 0 };
 }
 
+function preferNoteText(current, candidate) {
+    return candidate.knownCount > current.knownCount
+        || (candidate.knownCount === current.knownCount && candidate.confidence > current.confidence)
+        ? candidate : current;
+}
+
 export async function readImageNotes(image, { language, signal } = {}) {
     const deadline = AbortSignal.timeout(60000);
     const operation = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -48,7 +47,7 @@ export async function readImageNotes(image, { language, signal } = {}) {
     });
 
     const recognition = (async () => {
-        const [{ default: tesseract }, canvas] = await Promise.all([import(TESSERACT_URL), prepareImage(image)]);
+        const { default: tesseract } = await import(TESSERACT_URL);
         operation.throwIfAborted();
         const languages = language === 'en' ? ['eng', 'chi_sim'] : ['chi_sim', 'eng'];
         const activeWorker = await tesseract.createWorker(languages[0]);
@@ -58,17 +57,30 @@ export async function readImageNotes(image, { language, signal } = {}) {
         }
         worker = activeWorker;
 
-        await activeWorker.setParameters({ tessedit_pageseg_mode: tesseract.PSM.SINGLE_BLOCK });
-        const primary = selectImageNoteText((await activeWorker.recognize(canvas)).data);
-        if (primary.knownCount >= 2) return primary.text;
+        const bitmap = await createImageBitmap(image);
+        try {
+            operation.throwIfAborted();
+            const longestSide = Math.max(bitmap.width, bitmap.height);
+            const original = prepareImage(bitmap, Math.min(1, 2400 / longestSide));
+            const recognize = async canvas => selectImageNoteText((await activeWorker.recognize(canvas)).data);
+            await activeWorker.setParameters({ tessedit_pageseg_mode: tesseract.PSM.SINGLE_BLOCK });
+            let result = await recognize(original);
+            if (result.knownCount >= 2) return result.text;
 
-        // Mixed-language labels and small note lists next to illustrations need a second pass.
-        await activeWorker.reinitialize(languages);
-        await activeWorker.setParameters({ tessedit_pageseg_mode: tesseract.PSM.SPARSE_TEXT });
-        const mixed = selectImageNoteText((await activeWorker.recognize(canvas)).data);
-        const useMixed = mixed.knownCount > primary.knownCount
-            || (mixed.knownCount === primary.knownCount && mixed.confidence > primary.confidence);
-        return useMixed ? mixed.text : primary.text;
+            // Preserve legible text at its original scale and only enlarge difficult images.
+            const scale = Math.min(4, 1400 / longestSide);
+            const enlarged = scale >= 1.5 ? prepareImage(bitmap, scale) : original;
+            if (enlarged !== original) {
+                result = preferNoteText(result, await recognize(enlarged));
+                if (result.knownCount >= 2) return result.text;
+            }
+
+            await activeWorker.reinitialize(languages);
+            await activeWorker.setParameters({ tessedit_pageseg_mode: tesseract.PSM.SPARSE_TEXT });
+            return preferNoteText(result, await recognize(enlarged)).text;
+        } finally {
+            bitmap.close();
+        }
     })();
 
     try {
