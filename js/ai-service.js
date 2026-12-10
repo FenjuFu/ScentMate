@@ -988,7 +988,10 @@ export async function askScentAdvisor(history, context, lang = 'zh') {
 
     const question = safeHistory.at(-1).content;
     // Only skip research for questions explicitly about the collection's profile.
-    const collectionOnly = /(?:收藏夹|这套调子|这些香调|this (?:collection|profile)|these notes).*(?:风格|场合|氛围|多少瓶|最多|mood|occasion|style|most common)|what occasion suits this taste/i.test(question);
+    const collectionReference = /收藏|这套调子|这些香调|\b(?:(?:this|my|the) (?:scent |fragrance |perfume )?(?:collection|profile)|these notes)\b/i;
+    const collectionAnalysis = /描述|概括|总结|分析|风格|场合|氛围|多少瓶|最多|\b(?:describe|summari[sz]e|analy[sz]e|mood|occasion|style|most common)\b/i;
+    const collectionOnly = (collectionReference.test(question) && collectionAnalysis.test(question))
+        || /what occasion suits this taste/i.test(question);
     const productRequest = /推荐|哪款|哪瓶|哪[些个]香水|品牌|查|联网|recommend|suggest|brand|search|look up/i.test(question);
     let sources = [];
     if (!collectionOnly || productRequest) {
@@ -1042,7 +1045,7 @@ export async function askScentAdvisor(history, context, lang = 'zh') {
     return { content: answer, sources };
 }
 
-export async function searchPerfumesByNoteCombination(notes, lang = 'zh') {
+export async function searchPerfumesByNoteCombination(notes, lang = 'zh', signal) {
     const cleanNotes = Array.from(new Set((notes || []).filter(n => typeof n === 'string' && n.trim()))).slice(0, 8);
     if (cleanNotes.length < 2) {
         throw new Error('combo-need-two');
@@ -1077,7 +1080,8 @@ export async function searchPerfumesByNoteCombination(notes, lang = 'zh') {
     const response = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal
     });
 
     if (!response.ok) {

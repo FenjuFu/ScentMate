@@ -221,8 +221,8 @@
         </div>
 
         <div class="tabs">
-            <button class="tab-btn active" data-tab="manual">手动选择</button>
-            <button class="tab-btn" data-tab="smart">智能录入 (语音/图片/文本)</button>
+            <button class="tab-btn active" data-tab="manual" data-i18n="smart.manual">手动选择</button>
+            <button class="tab-btn" data-tab="smart" data-i18n="smart.title">智能录入（语音、图片、文本）</button>
         </div>
 
         <!-- Manual Picker Tab -->
@@ -255,8 +255,8 @@
             <div style="display:flex; gap:20px;">
                 <div style="flex:1;">
                     <div class="smart-input-area">
-                        <button class="btn-record" id="btn-voice-record">🎙️</button>
-                        <p id="voice-status" style="margin-top:10px; font-size:14px; color:#666;">点击麦克风开始说话</p>
+                        <button class="btn-record" id="btn-voice-record" aria-labelledby="voice-status">🎙️</button>
+                        <p id="voice-status" data-i18n="toast.voice_idle" style="margin-top:10px; font-size:14px; color:#666;">点击麦克风开始说话</p>
                     </div>
                 </div>
                 <div style="flex:1;">
@@ -264,15 +264,16 @@
                         <input type="file" id="image-input" accept="image/*" style="display:none;">
                         <label for="image-input" style="cursor:pointer; display:block;">
                             <div style="font-size:32px; color:#ddd; margin-bottom:10px;">📷</div>
-                            <div style="font-size:14px; color:#666;">点击上传香水图片</div>
+                            <div style="font-size:14px; color:#666;" data-i18n="smart.image">选择有香调文字的图片</div>
                         </label>
                         <div id="image-preview"></div>
+                        <p id="image-notes-status" role="status" hidden></p>
                     </div>
                 </div>
             </div>
             <div class="form-group" style="margin-top:15px;">
-                <textarea class="form-input" id="smart-input-text" rows="3" placeholder="或者直接输入成分，如：葡萄柚，胡椒，天竺葵..."></textarea>
-                <button class="btn-outline" id="btn-smart-parse" style="width:100%; margin-top:10px;">解析成分</button>
+                <textarea class="form-input" id="smart-input-text" rows="3" data-i18n-placeholder="smart.placeholder" placeholder="输入香调，例如：葡萄柚、胡椒、天竺葵"></textarea>
+                <button class="btn-outline" id="btn-smart-parse" data-i18n="smart.parse" style="width:100%; margin-top:10px;">解析香调</button>
             </div>
         </div>
 
