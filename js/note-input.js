@@ -9,6 +9,10 @@ for (const { name } of ALL_INGREDIENTS) {
 englishNotes.set('pepper', '胡椒');
 const chineseNotes = ALL_INGREDIENTS.map(({ name }) => name).sort((a, b) => b.length - a.length);
 
+export function hasScentLayerHeading(text) {
+    return text.search(sectionHeading) !== -1;
+}
+
 function readNotes(text, target, allowCustom) {
     for (const part of text.split(/[、，,;；\n\r]+/)) {
         const note = part.trim().replace(/^[:：\s•]+|[。.!！\s]+$/g, '').replace(/\s+/g, ' ');
@@ -19,7 +23,7 @@ function readNotes(text, target, allowCustom) {
             continue;
         }
 
-        // Chinese voice input may contain several notes without separators.
+        // Chinese text may contain several notes without separators.
         let remaining = note;
         for (const known of chineseNotes) {
             if (!remaining.includes(known)) continue;
@@ -30,7 +34,7 @@ function readNotes(text, target, allowCustom) {
     }
 }
 
-export function parseScentNotes(text) {
+export function parseScentNotes(text, { allowCustom = true } = {}) {
     const notes = { top: new Set(), middle: new Set(), base: new Set() };
     const headings = Array.from(text.matchAll(sectionHeading));
     if (!headings.length) {
@@ -42,7 +46,7 @@ export function parseScentNotes(text) {
         const layer = /^(?:前|顶|头|开场|top|head)/i.test(match[0]) ? 'top'
             : /^(?:中|心|heart|middle)/i.test(match[0]) ? 'middle' : 'base';
         const end = headings[index + 1]?.index ?? text.length;
-        readNotes(text.slice(match.index + match[0].length, end), notes[layer], true);
+        readNotes(text.slice(match.index + match[0].length, end), notes[layer], allowCustom);
     });
     return notes;
 }

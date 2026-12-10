@@ -329,7 +329,9 @@ class ScentMateApp {
         document.getElementById('btn-confirm-sharing')?.addEventListener('click', () => this.confirmCollectionSharing());
         document.querySelectorAll('.modal-close, .btn-cancel').forEach(btn => {
             btn.addEventListener('click', (e) => {
-                e.target.closest('.modal-overlay').classList.remove('active');
+                const overlay = e.target.closest('.modal-overlay');
+                if (overlay.id === 'add-modal') this.perfumeForm?.imageController?.abort();
+                overlay.classList.remove('active');
             });
         });
 
@@ -350,8 +352,9 @@ class ScentMateApp {
         });
 
         // Smart Inputs
-        document.getElementById('btn-voice-record').addEventListener('click', () => this.startVoiceRecognition());
-        document.getElementById('image-input').addEventListener('change', (e) => this.handleImageUpload(e));
+        const imageInput = document.getElementById('image-input');
+        document.getElementById('btn-select-note-image').addEventListener('click', () => imageInput.click());
+        imageInput.addEventListener('change', (e) => this.handleImageUpload(e));
         document.getElementById('btn-smart-parse').addEventListener('click', () => this.parseSmartInput());
         document.getElementById('btn-ai-lookup-notes')?.addEventListener('click', () => this.runAiLookupNotes());
         document.getElementById('btn-clear-notes')?.addEventListener('click', () => this.clearTempNotes());
@@ -364,7 +367,9 @@ class ScentMateApp {
         });
 
         // Advisor
-        document.getElementById('btn-open-advisor')?.addEventListener('click', () => this.openAdvisorModal());
+        document.querySelectorAll('[data-open-advisor]').forEach(button => {
+            button.addEventListener('click', () => this.openAdvisorModal());
+        });
         document.getElementById('advisor-form')?.addEventListener('submit', (e) => {
             e.preventDefault();
             const text = document.getElementById('advisor-input').value;
@@ -677,7 +682,7 @@ class ScentMateApp {
 
         this.state.currentView = viewId;
         if (viewId === 'collection') this.state.collectionProfile = null;
-        if (viewId === 'card') this.state.cardProfile = null;
+        this.state.cardProfile = null;
         if (viewId === 'collection') this.renderPerfumeList();
         if (viewId === 'card') { this.viz.renderCard(); this.renderCardSocial(); }
         if (viewId === 'social') this.renderSocial();
@@ -1336,18 +1341,22 @@ class ScentMateApp {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to add perfumes' : '请先登录再添加香水')) return;
         const t = this.getTranslation();
+        this.perfumeForm?.imageController?.abort();
         this.perfumeForm = {};
         this.aiLookupRequest?.restore();
         this.aiLookupRequest = null;
         document.getElementById('add-modal').classList.add('active');
         document.getElementById('smart-input-text').value = '';
         document.getElementById('image-input').value = '';
-        document.getElementById('image-preview').replaceChildren();
-        document.getElementById('image-notes-status').hidden = true;
+        const preview = document.getElementById('image-preview');
+        preview.replaceChildren();
+        preview.hidden = true;
+        this.setImageNotesStatus('image_hint');
         this.state.editingId = id;
         this.state.tempNotes = { top: new Set(), middle: new Set(), base: new Set() };
 
         document.querySelector('.tab-btn[data-tab="manual"]').click();
+        document.querySelector('.perfume-modal-body').scrollTop = 0;
 
         const titleEl = document.getElementById('modal-title');
         if (id) {
@@ -1414,6 +1423,7 @@ class ScentMateApp {
             }
             this.state.editingId = null;
             this.renderPerfumeList();
+            this.perfumeForm?.imageController?.abort();
             document.getElementById('add-modal').classList.remove('active');
             this.showToast(editing ? t.toast.updated : t.toast.saved, 'success');
             buttonFeedback.success(editing ? t.toast.updated : t.toast.saved);
@@ -1423,50 +1433,10 @@ class ScentMateApp {
     }
 
     // --- Smart Inputs ---
-    startVoiceRecognition() {
-        const t = this.getTranslation().toast;
-        const voiceStatus = document.getElementById('voice-status');
-        const btnRecord = document.getElementById('btn-voice-record');
-
-        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
-            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-            const recognition = new SpeechRecognition();
-            recognition.lang = this.state.currentLang === 'en' ? 'en-US' : 'zh-CN';
-            recognition.continuous = false;
-            recognition.interimResults = false;
-            const form = this.perfumeForm;
-
-            recognition.onstart = () => {
-                voiceStatus.textContent = t.voice_listening;
-                btnRecord.style.background = "#fc4c02";
-                btnRecord.style.color = "white";
-            };
-
-            recognition.onend = () => {
-                voiceStatus.textContent = t.voice_idle;
-                btnRecord.style.background = "#f5f5f5";
-                btnRecord.style.color = "black";
-            };
-
-            recognition.onresult = (event) => {
-                if (!this.isCurrentPerfumeForm(form)) return;
-                const transcript = event.results[0][0].transcript;
-                document.getElementById('smart-input-text').value += transcript + " ";
-                this.parseSmartInput();
-            };
-
-            recognition.onerror = () => {
-                if (this.isCurrentPerfumeForm(form)) {
-                    this.showToast(this.state.currentLang === 'en'
-                        ? 'Voice recognition failed. Check microphone access or enter notes directly.'
-                        : '语音识别失败，请检查麦克风权限或直接输入香调。', 'error');
-                }
-            };
-
-            recognition.start();
-        } else {
-            this.showToast(t.voice_unsupported, 'error');
-        }
+    setImageNotesStatus(key) {
+        const status = document.getElementById('image-notes-status');
+        status.dataset.i18n = `smart.${key}`;
+        status.textContent = this.getTranslation().smart[key];
     }
 
     async handleImageUpload(event) {
@@ -1474,37 +1444,46 @@ class ScentMateApp {
         if (!file) return;
         event.target.value = '';
         const form = this.perfumeForm;
-        form.image = file;
-        const active = () => this.isCurrentPerfumeForm(form) && form.image === file;
-        const status = document.getElementById('image-notes-status');
-        const updateStatus = (key) => {
-            if (!active()) return;
-            status.textContent = this.getTranslation().smart[key];
-            status.hidden = false;
-        };
+        if (!this.isCurrentPerfumeForm(form)) return;
+        form.imageController?.abort();
+        const controller = new AbortController();
+        form.imageController = controller;
+        const active = () => !controller.signal.aborted && this.isCurrentPerfumeForm(form);
+        const input = document.getElementById('smart-input-text');
+        const currentText = input.value.trimEnd();
+        if (form.imageText && (currentText === form.imageText || currentText.endsWith('\n' + form.imageText))) {
+            input.value = currentText.slice(0, -form.imageText.length).trimEnd();
+        }
+        form.imageText = '';
+
+        const previewHost = document.getElementById('image-preview');
         const preview = document.createElement('img');
         const url = URL.createObjectURL(file);
         const release = () => URL.revokeObjectURL(url);
         preview.onload = release;
-        preview.onerror = release;
+        preview.onerror = () => {
+            release();
+            if (active()) previewHost.hidden = true;
+        };
         preview.src = url;
         preview.alt = '';
-        preview.style.cssText = 'max-width: min(100%, 200px); border-radius: 10px; margin-top: 10px;';
-        document.getElementById('image-preview').replaceChildren(preview);
-        updateStatus('scanning');
+        previewHost.replaceChildren(preview);
+        previewHost.hidden = false;
+        this.setImageNotesStatus('scanning');
         try {
             const { readImageNotes } = await import('./image-notes.js');
-            const text = await readImageNotes(file);
+            if (!active()) return;
+            const text = await readImageNotes(file, { language: this.state.currentLang, signal: controller.signal });
             if (!active()) return;
             if (!text) {
-                updateStatus('no_text');
+                this.setImageNotesStatus('no_text');
                 return;
             }
-            const input = document.getElementById('smart-input-text');
             input.value = [input.value.trimEnd(), text].filter(Boolean).join('\n');
-            updateStatus('review');
+            form.imageText = text;
+            this.setImageNotesStatus('review');
         } catch {
-            updateStatus('failed');
+            if (active()) this.setImageNotesStatus('failed');
         }
     }
 
