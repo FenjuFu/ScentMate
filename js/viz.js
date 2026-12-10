@@ -32,11 +32,12 @@ export class ScentVisualization {
         const modal = document.getElementById('combo-modal');
         if (clearBtn) clearBtn.addEventListener('click', () => this.clearSelection());
         if (searchBtn) searchBtn.addEventListener('click', () => this.runComboSearch());
-        if (modal) modal.querySelector('.modal-close')?.addEventListener('click', () => modal.classList.remove('active'));
+        modal?.querySelector('.modal-close')?.addEventListener('click', () => this.cancelComboSearch());
     }
 
     renderCard() {
         this.graphResize?.disconnect();
+        this.cancelComboSearch();
         if (typeof d3 === 'undefined') {
             const container = document.getElementById('viz-container');
             if (!container.querySelector('.viz-load-error')) {
@@ -385,12 +386,20 @@ export class ScentVisualization {
             chip.appendChild(remove);
             chipsHost.appendChild(chip);
         });
-        if (searchBtn) searchBtn.disabled = notes.length < 2;
+        if (searchBtn) searchBtn.disabled = notes.length < 2 || !!this.comboRequest;
+    }
+
+    cancelComboSearch() {
+        const request = this.comboRequest;
+        this.comboRequest = null;
+        request?.abort();
+        document.getElementById('combo-modal').classList.remove('active');
+        this.updateSelectionBar();
     }
 
     async runComboSearch() {
         const notes = Array.from(this.selectedNotes);
-        if (notes.length < 2) return;
+        if (notes.length < 2 || this.comboRequest) return;
         const t = this.app.getTranslation().card;
         const isEn = this.app.state.currentLang === 'en';
         const modal = document.getElementById('combo-modal');
@@ -403,8 +412,12 @@ export class ScentVisualization {
         body.innerHTML = `<div class="combo-modal-status">${t.combo_loading}</div>`;
         modal.classList.add('active');
         if (searchBtn) searchBtn.disabled = true;
+        const request = new AbortController();
+        this.comboRequest = request;
+        const timeout = setTimeout(() => request.abort(), 90000);
         try {
-            const results = await searchPerfumesByNoteCombination(notes, this.app.state.currentLang);
+            const results = await searchPerfumesByNoteCombination(notes, this.app.state.currentLang, request.signal);
+            if (this.comboRequest !== request) return;
             if (!results.length) {
                 body.innerHTML = `<div class="combo-modal-status">${t.combo_empty_result}</div>`;
                 return;
@@ -417,9 +430,15 @@ export class ScentVisualization {
                 </div>
             `).join('');
         } catch (error) {
-            body.innerHTML = `<div class="combo-modal-status">${t.combo_error}</div>`;
+            if (this.comboRequest === request) {
+                body.innerHTML = `<div class="combo-modal-status">${t.combo_error}</div>`;
+            }
         } finally {
-            if (searchBtn) searchBtn.disabled = notes.length < 2;
+            clearTimeout(timeout);
+            if (this.comboRequest === request) {
+                this.comboRequest = null;
+                this.updateSelectionBar();
+            }
         }
     }
 

@@ -22,23 +22,19 @@ export const firebaseConfig = {
 export const isFirebaseConfigured =
     !!firebaseConfig.apiKey && !firebaseConfig.apiKey.startsWith("YOUR_");
 
-// Cloudflare Worker reverse proxy for Firebase Auth REST endpoints.
-// Leave empty to talk to Google directly; set to your worker host
-// (e.g. "scent-auth-proxy.example.workers.dev", no protocol, no trailing slash)
-// to route auth calls through it — needed for mainland China networks where
-// identitytoolkit.googleapis.com is unreliable. Covers email/password,
-// password reset, email verification, and ID token refresh. Google sign-in
-// popup is not affected by this and still requires direct googleapis access.
-export const AUTH_PROXY_HOST = "scent-auth-proxy.fufenjupku.workers.dev";
-const productionHost = location.origin === 'https://scent-mate.com' ? location.host : '';
-export const TOKEN_PROXY_HOST = productionHost || AUTH_PROXY_HOST;
+// Use the deployed app's same-origin Firebase routes. Static local copies
+// talk directly to Firebase because they do not have the Vercel rewrites.
+const deploymentHost = (location.origin === 'https://scent-mate.com' ||
+    (location.protocol === 'https:' && location.hostname.endsWith('.vercel.app'))) ? location.host : '';
+export const AUTH_PROXY_HOST = deploymentHost;
+export const TOKEN_PROXY_HOST = deploymentHost;
 
 // Cloudflare Worker reverse proxy for Firestore (firestore.googleapis.com).
 // Leave empty to talk to Google directly; set to your worker host (no protocol,
 // no trailing slash) to route Firestore reads/writes through it — needed for
 // mainland China networks. The app uses Firestore Lite, so most operations go
 // through plain request/response REST calls instead of WebChannel listeners.
-export const FIRESTORE_PROXY_HOST = productionHost || "scent-firestore-proxy.fufenjupku.workers.dev";
+export const FIRESTORE_PROXY_HOST = deploymentHost || "scent-firestore-proxy.fufenjupku.workers.dev";
 
 let auth = null;
 let db = null;

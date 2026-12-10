@@ -93,6 +93,7 @@ export const SCENT_TRANSLATIONS = {
 
 export const TRANSLATIONS = {
     zh: {
+        smart: { manual: '手动选择', title: '智能录入（语音、图片、文本）', image: '选择有香调文字的图片', placeholder: '输入香调，例如：葡萄柚、胡椒、天竺葵', parse: '解析香调', scanning: '正在读取图片文字…', review: '请核对识别出的文字，然后点击「解析香调」。', no_text: '未读到文字，请换一张清晰的图片或直接输入。', failed: '图片文字识别失败，请重试或直接输入。', parsed: '已添加识别出的香调，请核对分组。' },
         nav: { home: "首页", collection: "气味收藏夹", card: "气味名片", social: "气味相投", login: "登录 / 注册" },
         home: { title: "记录你的嗅觉记忆", subtitle: "每一瓶香水都是一段故事。<br>记录你收藏的香水前中后调，生成你的专属气味星云。", cta: "管理我的收藏", view_card: "查看我的星云" },
         collection: { title: "我的香水橱", add: "+ 添加香水", record_new: "记录新香水", top: "前调", middle: "中调", base: "后调", delete_confirm: "确定删除这瓶香水吗？", search: "搜索香水...", empty: "你的香水橱还是空的，点击右上角添加第一瓶香水。", empty_search: "没有找到匹配的香水。" },
@@ -109,6 +110,7 @@ export const TRANSLATIONS = {
         toast: { saved: "已保存", updated: "已更新", deleted: "已删除", need_name: "请输入香水名称", need_notes: "请至少选择一种气味成分", parsed: "已解析出成分，默认添加到中调，请自行调整", not_found: "未识别出已知成分，请手动添加或检查拼写", voice_unsupported: "您的浏览器不支持语音识别", voice_listening: "正在聆听...", voice_idle: "点击麦克风开始说话", img_analyzing: "正在识别图片成分...", img_done: "识别完成，已提取成分", profile_seeded: "已为你生成默认昵称与头像，可在账户设置中继续调整", profile_saved: "账户设置已保存", avatar_uploaded: "自定义头像已载入，记得保存", avatar_invalid: "请选择 JPG、PNG 或 WEBP 图片", verification_sent: "验证邮件已发送，请前往邮箱查收", verification_checked: "邮箱验证状态已刷新", password_mismatch: "两次输入的新密码不一致", password_updated: "密码已更新", password_need_input: "请填写新密码并确认", social_load_failed: "加载公开气味资料失败，请稍后重试", music_generating: "正在重选古典音乐...", music_updated: "已换一首更贴合的古典作品", music_fallback: "AI 不可用，已改用候选作品库重新配对", music_need_perfumes: "先往收藏夹里添加香水，再为它换一首" }
     },
     en: {
+        smart: { manual: 'Pick notes', title: 'Smart entry (voice, image, text)', image: 'Choose an image with a written note list', placeholder: 'Enter notes, e.g. Grapefruit, Pepper, Geranium', parse: 'Parse notes', scanning: 'Reading the image…', review: 'Review the extracted text, then select Parse notes.', no_text: 'No text was found. Try a clearer image or enter the notes manually.', failed: 'Could not read the image. Try again or enter the notes manually.', parsed: 'Notes added. Check the groupings before saving.' },
         nav: { home: "Home", collection: "Collection", card: "Scent Card", social: "ScentMate", login: "Login / Sign Up" },
         home: { title: "Capture Olfactory Memories", subtitle: "Every perfume tells a story.<br>Record notes to generate your scent nebula.", cta: "Manage Collection", view_card: "View My Nebula" },
         collection: { title: "My Perfume Cabinet", add: "+ Add Perfume", record_new: "Add New", top: "Top", middle: "Middle", base: "Base", delete_confirm: "Delete this perfume?", search: "Search perfumes...", empty: "Your cabinet is empty. Click the button above to add your first perfume.", empty_search: "No matching perfumes found." },

@@ -7,6 +7,7 @@ import { askScentAdvisor, lookupPerfumeNotes } from './ai-service.js';
 import { beginButtonFeedback } from './ui-feedback.js';
 import { missingPerfumes, parseInventory } from './recovery.js';
 import { DEFAULT_COLLECTION_OWNER_EMAIL, readLocalRecoverySources } from './store.js';
+import { parseScentNotes } from './note-input.js';
 
 const DEFAULT_PERFUMES = [
     { id: 1, name: "蓦岚 青藤", brand: "", notes: { top: ["苦橙", "罗勒"], middle: ["常春藤"], base: ["小豆蔻", "橡木苔"] } },
@@ -130,8 +131,12 @@ class ScentMateApp {
         this.sharingDraft = null;
         document.getElementById('sharing-modal').classList.remove('active');
         this.currentUser = user;
+        this.clearAdvisorSession();
+        this.resetCollectionSearch();
         this.setOwnedCollections([]);
         document.getElementById('add-modal').classList.remove('active');
+        document.getElementById('ai-lookup-preview-modal').classList.remove('active');
+        document.getElementById('picker-modal').classList.remove('active');
         this.renderPerfumeList();
         if (this.state.currentView === 'card') this.viz.renderCard();
         try {
@@ -309,6 +314,13 @@ class ScentMateApp {
             this.renderPerfumeList();
         });
         setTimeout(() => { if (!this.state.searchQuery) searchInput.value = ''; }, 500);
+        ['top', 'middle', 'base'].forEach(section => {
+            document.getElementById(`area-${section}`).addEventListener('click', () => {
+                this.state.currentPickingSection = section;
+                document.getElementById('picker-modal').classList.add('active');
+                this.filterPicker('all', document.querySelector('#picker-filters .filter-tag'));
+            });
+        });
         
         // Modal closes
         document.querySelectorAll('[data-share-scope]').forEach(option => {
@@ -332,8 +344,8 @@ class ScentMateApp {
             btn.addEventListener('click', (e) => {
                 document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
                 document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-                e.target.classList.add('active');
-                document.getElementById('tab-' + e.target.getAttribute('data-tab')).classList.add('active');
+                e.currentTarget.classList.add('active');
+                document.getElementById(`tab-${e.currentTarget.dataset.tab}`).classList.add('active');
             });
         });
 
@@ -363,11 +375,26 @@ class ScentMateApp {
     openAdvisorModal() {
         const modal = document.getElementById('advisor-modal');
         if (!modal) return;
-        if (!this.state.advisorHistory) this.state.advisorHistory = [];
+        const card = this.getActiveCardProfile();
+        const scope = card ? JSON.stringify([card.uid, card.collectionId]) : this.state.activeCollectionId;
+        if (scope !== this.advisorScope) {
+            this.clearAdvisorSession();
+            this.advisorScope = scope;
+        }
         modal.classList.add('active');
         this.renderAdvisorThread();
         this.renderAdvisorSuggestions();
         setTimeout(() => document.getElementById('advisor-input')?.focus(), 80);
+    }
+
+    clearAdvisorSession() {
+        this.advisorRequest?.restore();
+        this.advisorRequest = null;
+        this.advisorScope = null;
+        this.state.advisorHistory = [];
+        document.getElementById('advisor-modal').classList.remove('active');
+        document.getElementById('advisor-input').value = '';
+        this.renderAdvisorThread();
     }
 
     renderAdvisorThread() {
@@ -400,6 +427,7 @@ class ScentMateApp {
         }).join('');
         thread.querySelectorAll('.advisor-retry-btn').forEach(btn => {
             btn.addEventListener('click', () => {
+                if (document.getElementById('btn-advisor-send').disabled) return;
                 const idx = Number(btn.dataset.retryIndex);
                 const msg = this.state.advisorHistory[idx];
                 if (!msg?.retryFor) return;
@@ -431,34 +459,33 @@ class ScentMateApp {
 
     async sendAdvisorMessage(rawText) {
         const text = String(rawText || '').trim();
-        if (!text) return;
-        if (this._advisorPending) return;
+        if (!text || this.advisorRequest) return;
         const t = this.getTranslation().advisor;
-        if (!this.state.advisorHistory) this.state.advisorHistory = [];
-        this.state.advisorHistory.push({ role: 'user', content: text });
-        const placeholderIndex = this.state.advisorHistory.push({ role: 'assistant', content: t.thinking, loading: true }) - 1;
-        document.getElementById('advisor-input').value = '';
-        this.renderAdvisorThread();
-        this.renderAdvisorSuggestions();
-
-        const sendBtn = document.getElementById('btn-advisor-send');
-        const buttonFeedback = beginButtonFeedback(sendBtn, {
+        const buttonFeedback = beginButtonFeedback(document.getElementById('btn-advisor-send'), {
             loadingLabel: t.sending,
             successLabel: this.state.currentLang === 'en' ? 'Replied' : '已回复'
         });
         if (!buttonFeedback) return;
-        this._advisorPending = true;
+        this.advisorRequest = buttonFeedback;
+        const history = this.state.advisorHistory;
+        history.push({ role: 'user', content: text });
+        const placeholderIndex = history.push({ role: 'assistant', content: t.thinking, loading: true }) - 1;
+        document.getElementById('advisor-input').value = '';
+        this.renderAdvisorThread();
+        this.renderAdvisorSuggestions();
 
         try {
             const context = this.buildAdvisorContext();
-            const messagesForApi = this.state.advisorHistory
+            const messagesForApi = history
                 .slice(0, placeholderIndex)
                 .filter(m => !m.error && !m.loading)
                 .map(m => ({ role: m.role, content: m.content }));
             const reply = await askScentAdvisor(messagesForApi, context, this.state.currentLang);
-            this.state.advisorHistory[placeholderIndex] = { role: 'assistant', ...reply };
+            if (this.advisorRequest !== buttonFeedback) return;
+            history[placeholderIndex] = { role: 'assistant', ...reply };
             buttonFeedback.success(this.state.currentLang === 'en' ? 'Replied' : '已回复');
         } catch (error) {
+            if (this.advisorRequest !== buttonFeedback) return;
             console.error('[advisor] request failed', error);
             const isEn = this.state.currentLang === 'en';
             const code = error?.code || error?.message || '';
@@ -482,16 +509,18 @@ class ScentMateApp {
                 const trimmed = error.detail.replace(/\s+/g, ' ').slice(0, 240);
                 if (trimmed) detail += `\n${trimmed}`;
             }
-            this.state.advisorHistory[placeholderIndex] = {
+            history[placeholderIndex] = {
                 role: 'assistant',
                 content: `${t.error}\n${detail}`,
                 error: true,
-                retryFor: this.state.advisorHistory[placeholderIndex - 1]?.content || ''
+                retryFor: text
             };
             buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
-            this._advisorPending = false;
-            this.renderAdvisorThread();
+            if (this.advisorRequest === buttonFeedback) {
+                this.advisorRequest = null;
+                this.renderAdvisorThread();
+            }
         }
     }
 
@@ -638,6 +667,7 @@ class ScentMateApp {
     }
 
     navigate(viewId) {
+        if (viewId === 'collection' && this.state.collectionProfile) this.resetCollectionSearch();
         document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
         document.getElementById(`view-${viewId}`).classList.add('active');
         
@@ -762,20 +792,20 @@ class ScentMateApp {
             card.style.setProperty('--card-accent', accentColor);
             card.style.setProperty('--card-tint', `${accentColor}1f`);
             const dots = profiles.map(p => `<span class="note-dot" style="background:${PROFILE_COLORS[p] || PROFILE_COLORS['其他']}" title="${p}"></span>`).join('');
-            const brandHtml = perfume.brand ? `<div class="perfume-brand">${perfume.brand}</div>` : '';
+            const brandHtml = perfume.brand ? `<div class="perfume-brand">${this.escapeHtml(perfume.brand)}</div>` : '';
 
             card.innerHTML = `
                 ${isReadonlyCollection ? '' : `<div class="card-actions">
-                    <span class="edit-btn" data-id="${perfume.id}" title="${isEn ? 'Edit' : '编辑'}">✎</span>
-                    <span class="delete-btn" data-id="${perfume.id}" title="${isEn ? 'Delete' : '删除'}">×</span>
+                    <span class="edit-btn" data-id="${this.escapeHtml(perfume.id)}" title="${isEn ? 'Edit' : '编辑'}">✎</span>
+                    <span class="delete-btn" data-id="${this.escapeHtml(perfume.id)}" title="${isEn ? 'Delete' : '删除'}">×</span>
                 </div>`}
-                <div class="perfume-name">${perfume.name}</div>
+                <div class="perfume-name">${this.escapeHtml(perfume.name)}</div>
                 ${brandHtml}
                 <div class="note-indicators">${dots}</div>
                 <div class="perfume-notes">
-                    <div class="note-line"><span class="note-label">${t.collection.top}</span> <span>${formatNotes(perfume.notes.top)}</span></div>
-                    <div class="note-line"><span class="note-label">${t.collection.middle}</span> <span>${formatNotes(perfume.notes.middle)}</span></div>
-                    <div class="note-line"><span class="note-label">${t.collection.base}</span> <span>${formatNotes(perfume.notes.base)}</span></div>
+                    <div class="note-line"><span class="note-label">${t.collection.top}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.top))}</span></div>
+                    <div class="note-line"><span class="note-label">${t.collection.middle}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.middle))}</span></div>
+                    <div class="note-line"><span class="note-label">${t.collection.base}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.base))}</span></div>
                 </div>
             `;
             container.appendChild(card);
@@ -847,7 +877,7 @@ class ScentMateApp {
         const cardsReady = !!(activeOwnedCollection?.cardTitle || activeOwnedCollection?.cardQuote);
         const musicReady = !!(activeOwnedCollection?.musicTitle && activeOwnedCollection?.musicUrl);
         const tabs = collections.map((item) => `
-            <button class="collection-folder-tab${item.id === this.state.activeCollectionId ? ' active' : ''}" type="button" data-collection-id="${item.id}">
+            <button class="collection-folder-tab${item.id === this.state.activeCollectionId ? ' active' : ''}" type="button" data-collection-id="${this.escapeHtml(item.id)}">
                 <span class="collection-folder-icon">▣</span>
                 <span>${this.escapeHtml(item.name)}</span>
             </button>
@@ -883,6 +913,7 @@ class ScentMateApp {
 
         container.querySelectorAll('.collection-folder-tab').forEach((button) => {
             button.addEventListener('click', () => {
+                if (this.state.activeCollectionId !== button.dataset.collectionId) this.resetCollectionSearch();
                 this.state.activeCollectionId = button.getAttribute('data-collection-id');
                 const activeCollection = this.getActiveOwnedCollection();
                 this.state.myPerfumes = activeCollection?.perfumes || [];
@@ -1234,7 +1265,7 @@ class ScentMateApp {
     }
 
     async refreshActiveCollectionMusic(triggerButton = null) {
-        if (this.getActiveCardProfile()) return;
+        if (this.state.currentView === 'card' && this.getActiveCardProfile()) return;
         const isEn = this.state.currentLang === 'en';
         if (this._musicRefreshPending) return;
         if (!this.requireLogin(isEn ? 'Please sign in to refresh music' : '请先登录再更换音乐')) return;
@@ -1305,8 +1336,14 @@ class ScentMateApp {
         const isEn = this.state.currentLang === 'en';
         if (!this.requireLogin(isEn ? 'Please sign in to add perfumes' : '请先登录再添加香水')) return;
         const t = this.getTranslation();
+        this.perfumeForm = {};
+        this.aiLookupRequest?.restore();
+        this.aiLookupRequest = null;
         document.getElementById('add-modal').classList.add('active');
         document.getElementById('smart-input-text').value = '';
+        document.getElementById('image-input').value = '';
+        document.getElementById('image-preview').replaceChildren();
+        document.getElementById('image-notes-status').hidden = true;
         this.state.editingId = id;
         this.state.tempNotes = { top: new Set(), middle: new Set(), base: new Set() };
 
@@ -1327,6 +1364,10 @@ class ScentMateApp {
             document.getElementById('input-perfume-brand').value = '';
         }
         this.renderSelectedNotes();
+    }
+
+    isCurrentPerfumeForm(form) {
+        return this.perfumeForm === form && document.getElementById('add-modal').classList.contains('active');
     }
 
     async savePerfume() {
@@ -1393,6 +1434,7 @@ class ScentMateApp {
             recognition.lang = this.state.currentLang === 'en' ? 'en-US' : 'zh-CN';
             recognition.continuous = false;
             recognition.interimResults = false;
+            const form = this.perfumeForm;
 
             recognition.onstart = () => {
                 voiceStatus.textContent = t.voice_listening;
@@ -1407,9 +1449,18 @@ class ScentMateApp {
             };
 
             recognition.onresult = (event) => {
+                if (!this.isCurrentPerfumeForm(form)) return;
                 const transcript = event.results[0][0].transcript;
                 document.getElementById('smart-input-text').value += transcript + " ";
                 this.parseSmartInput();
+            };
+
+            recognition.onerror = () => {
+                if (this.isCurrentPerfumeForm(form)) {
+                    this.showToast(this.state.currentLang === 'en'
+                        ? 'Voice recognition failed. Check microphone access or enter notes directly.'
+                        : '语音识别失败，请检查麦克风权限或直接输入香调。', 'error');
+                }
             };
 
             recognition.start();
@@ -1418,20 +1469,42 @@ class ScentMateApp {
         }
     }
 
-    handleImageUpload(e) {
-        if (e.target.files && e.target.files[0]) {
-            const t = this.getTranslation().toast;
-            const reader = new FileReader();
-            reader.onload = (ev) => {
-                const preview = document.getElementById('image-preview');
-                preview.innerHTML = `<img src="${ev.target.result}" style="max-width:200px; border-radius:10px; margin-top:10px;">`;
-                this.showToast(t.img_analyzing, 'info');
-                setTimeout(() => {
-                    document.getElementById('smart-input-text').value += "玫瑰, 茉莉, 檀香木, 佛手柑 ";
-                    this.parseSmartInput();
-                }, 1000);
+    async handleImageUpload(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        event.target.value = '';
+        const form = this.perfumeForm;
+        form.image = file;
+        const active = () => this.isCurrentPerfumeForm(form) && form.image === file;
+        const status = document.getElementById('image-notes-status');
+        const updateStatus = (key) => {
+            if (!active()) return;
+            status.textContent = this.getTranslation().smart[key];
+            status.hidden = false;
+        };
+        const preview = document.createElement('img');
+        const url = URL.createObjectURL(file);
+        const release = () => URL.revokeObjectURL(url);
+        preview.onload = release;
+        preview.onerror = release;
+        preview.src = url;
+        preview.alt = '';
+        preview.style.cssText = 'max-width: min(100%, 200px); border-radius: 10px; margin-top: 10px;';
+        document.getElementById('image-preview').replaceChildren(preview);
+        updateStatus('scanning');
+        try {
+            const { readImageNotes } = await import('./image-notes.js');
+            const text = await readImageNotes(file);
+            if (!active()) return;
+            if (!text) {
+                updateStatus('no_text');
+                return;
             }
-            reader.readAsDataURL(e.target.files[0]);
+            const input = document.getElementById('smart-input-text');
+            input.value = [input.value.trimEnd(), text].filter(Boolean).join('\n');
+            updateStatus('review');
+        } catch {
+            updateStatus('failed');
         }
     }
 
@@ -1473,16 +1546,21 @@ class ScentMateApp {
             this.showToast(t.ai_lookup_need_input, 'error');
             return;
         }
-        if (this._aiLookupPending) return;
+        if (this.aiLookupRequest) return;
         const btn = document.getElementById('btn-ai-lookup-notes');
         const buttonFeedback = beginButtonFeedback(btn, {
             loadingLabel: t.ai_lookup_loading,
             successLabel: this.state.currentLang === 'en' ? 'Recognized' : '已识别'
         });
         if (!buttonFeedback) return;
-        this._aiLookupPending = true;
+        const form = this.perfumeForm;
+        this.aiLookupRequest = buttonFeedback;
+        const active = () => this.aiLookupRequest === buttonFeedback && this.isCurrentPerfumeForm(form)
+            && document.getElementById('input-perfume-name').value.trim() === name
+            && document.getElementById('input-perfume-brand').value.trim() === brand;
         try {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
+            if (!active()) return;
             const total = result.top.length + result.middle.length + result.base.length;
             if (total === 0 && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
@@ -1492,11 +1570,15 @@ class ScentMateApp {
             this.showAiLookupPreview({ originalName: name, originalBrand: brand, result });
             buttonFeedback.success(this.state.currentLang === 'en' ? 'Recognized' : '已识别');
         } catch (error) {
+            if (!active()) return;
             console.error('[ai-lookup] failed', error);
             this.showToast(t.ai_lookup_failed, 'error');
             buttonFeedback.error(this.state.currentLang === 'en' ? 'Retry' : '请重试');
         } finally {
-            this._aiLookupPending = false;
+            if (this.aiLookupRequest === buttonFeedback) {
+                if (!active()) buttonFeedback.restore();
+                this.aiLookupRequest = null;
+            }
         }
     }
 
@@ -1597,63 +1679,13 @@ class ScentMateApp {
     parseSmartInput() {
         const t = this.getTranslation().toast;
         const text = document.getElementById('smart-input-text').value;
-        if (!text) return;
-
-        const sectionPatterns = [
-            { layer: 'top', regex: /(前调|顶调|头香|开场|Top\s*notes?|Head\s*notes?)/i },
-            { layer: 'middle', regex: /(中调|心调|Heart\s*notes?|Middle\s*notes?)/i },
-            { layer: 'base', regex: /(后调|基调|尾调|底调|Base\s*notes?|Bottom\s*notes?)/i }
-        ];
-
-        const positions = [];
-        sectionPatterns.forEach(({ layer, regex }) => {
-            const match = text.match(regex);
-            if (match) positions.push({ layer, start: match.index, end: match.index + match[0].length });
-        });
-        positions.sort((a, b) => a.start - b.start);
-
-        const splitFreeNotes = (slice) => {
-            return slice
-                .replace(/[:：]/g, ' ')
-                .split(/[、，,;；\n\r]+/)
-                .map(s => s.trim())
-                .filter(s => s && s.length <= 20);
-        };
-
-        let found = false;
-        const addNote = (layer, name) => {
-            this.state.tempNotes[layer].add(name);
-            found = true;
-        };
-
-        if (positions.length === 0) {
-            ALL_INGREDIENTS.forEach(item => {
-                if (text.includes(item.name)) addNote('middle', item.name);
-            });
-        } else {
-            for (let i = 0; i < positions.length; i++) {
-                const { layer, end } = positions[i];
-                const nextStart = i + 1 < positions.length ? positions[i + 1].start : text.length;
-                const slice = text.slice(end, nextStart);
-                const dictHits = new Set();
-                ALL_INGREDIENTS.forEach(item => {
-                    if (slice.includes(item.name)) {
-                        addNote(layer, item.name);
-                        dictHits.add(item.name);
-                    }
-                });
-                splitFreeNotes(slice).forEach(token => {
-                    if (!token) return;
-                    if (dictHits.has(token)) return;
-                    if (ALL_INGREDIENTS.some(it => it.name === token)) return;
-                    if (Array.from(dictHits).some(hit => token.includes(hit) || hit.includes(token))) return;
-                    addNote(layer, token);
-                });
+        if (!text.trim()) return;
+        const parsed = Object.entries(parseScentNotes(text));
+        if (parsed.some(([, notes]) => notes.size > 0)) {
+            for (const [layer, notes] of parsed) {
+                for (const note of notes) this.state.tempNotes[layer].add(note);
             }
-        }
-
-        if (found) {
-            this.showToast(t.parsed, 'success');
+            this.showToast(this.getTranslation().smart.parsed, 'success');
             this.renderSelectedNotes();
             document.querySelector('.tab-btn[data-tab="manual"]').click();
         } else {
@@ -1681,14 +1713,6 @@ class ScentMateApp {
             filters.appendChild(tag);
         });
         
-        // Bind selector areas
-        ['top', 'middle', 'base'].forEach(section => {
-            document.getElementById(`area-${section}`).addEventListener('click', () => {
-                this.state.currentPickingSection = section;
-                document.getElementById('picker-modal').classList.add('active');
-                this.filterPicker('all', document.querySelector('#picker-filters .filter-tag'));
-            });
-        });
     }
 
     filterPicker(category, el) {
@@ -1735,7 +1759,7 @@ class ScentMateApp {
                     const tag = document.createElement('div');
                     tag.className = 'selected-note-tag';
                     const displayName = isEn ? (SCENT_TRANSLATIONS[note] || note) : note;
-                    tag.innerHTML = `${displayName} <span data-note="${note}" data-section="${section}" class="remove-note" style="cursor:pointer;font-weight:bold;">&times;</span>`;
+                    tag.innerHTML = `${this.escapeHtml(displayName)} <span data-note="${this.escapeHtml(note)}" data-section="${section}" class="remove-note" style="cursor:pointer;font-weight:bold;">&times;</span>`;
                     container.appendChild(tag);
                 });
             } else {
@@ -1823,6 +1847,7 @@ class ScentMateApp {
     }
 
     openPublicCollection(user) {
+        this.resetCollectionSearch();
         this.state.collectionProfile = user;
         document.querySelectorAll('.view-section').forEach(el => el.classList.remove('active'));
         document.getElementById('view-collection').classList.add('active');
@@ -1831,6 +1856,11 @@ class ScentMateApp {
         if (navItem) navItem.classList.add('active');
         this.state.currentView = 'collection';
         this.renderPerfumeList();
+    }
+
+    resetCollectionSearch() {
+        this.state.searchQuery = '';
+        document.getElementById('collection-search').value = '';
     }
 
     openSocialCard(user) {
