@@ -87,15 +87,5 @@ export function cropImageNoteRow(source, rect, { invert = false } = {}) {
     context.fillRect(0, 0, canvas.width, canvas.height);
     if (invert) context.filter = 'grayscale(1) invert(1)';
     context.drawImage(source, rect.x, rect.y, rect.width, rect.height, padding, padding, rect.width, rect.height);
-    if (!invert) {
-        const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-        for (let i = 0; i < pixels.data.length; i += 4) {
-            const r = pixels.data[i], g = pixels.data[i + 1], b = pixels.data[i + 2];
-            const luminance = 0.299 * r + 0.587 * g + 0.114 * b;
-            const shade = luminance < 160 ? 0 : 255;
-            pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = shade;
-        }
-        context.putImageData(pixels, 0, 0);
-    }
     return canvas;
 }
