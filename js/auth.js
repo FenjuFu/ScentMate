@@ -525,7 +525,7 @@ export class AuthSystem {
                     ? 'This email already has an account. Sign in using the method you originally used.'
                     : '这个邮箱已有账号，请用原来的方式登录。');
             } else {
-                this.app.showToast(this.mapError(error), 'error');
+                this.setGoogleSignInStatus(this.mapError(error));
             }
             buttonFeedback.error(isEn ? 'Retry' : '请重试');
         } finally {

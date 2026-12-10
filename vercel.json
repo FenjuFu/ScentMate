@@ -4,6 +4,7 @@
   ],
   "rewrites": [
     { "source": "/v1/projects/scent-mate/databases/:database/:rpc", "destination": "https://firestore.googleapis.com/v1/projects/scent-mate/databases/:database/:rpc" },
+    { "source": "/v1/projects", "destination": "https://identitytoolkit.googleapis.com/v1/projects" },
     { "source": "/v1/:operation(accounts:(?:signUp|signInWithPassword|signInWithIdp|lookup|update|sendOobCode|resetPassword))", "destination": "https://identitytoolkit.googleapis.com/v1/:operation" },
     { "source": "/v1/token", "destination": "https://securetoken.googleapis.com/v1/token" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
