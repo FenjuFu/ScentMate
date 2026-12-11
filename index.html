@@ -143,12 +143,17 @@
             <div class="ai-preview-confidence" id="ai-preview-confidence"></div>
             <div class="ai-preview-summary" id="ai-preview-summary"></div>
             <div class="ai-preview-notes" id="ai-preview-notes"></div>
+            <div class="ai-preview-published" id="ai-preview-published" hidden>
+                <label for="ai-preview-published-notes" data-i18n="modal.ai_preview_published">已公开香调（未分层）</label>
+                <textarea id="ai-preview-published-notes" rows="2" readonly></textarea>
+                <p data-i18n="modal.ai_preview_published_hint">可以复制到手动输入，按需填写。</p>
+            </div>
             <div class="ai-preview-citations" id="ai-preview-citations" hidden></div>
             <div class="ai-preview-actions">
                 <button type="button" class="btn-secondary" id="btn-ai-preview-cancel" data-i18n="modal.ai_preview_cancel">取消</button>
                 <button type="button" class="btn-primary" id="btn-ai-preview-apply" data-i18n="modal.ai_preview_apply">应用到表单</button>
             </div>
-            <div class="ai-preview-disclaimer" data-i18n="modal.ai_preview_disclaimer">成分识别由 Spark-x2.6-4b 生成，仅供参考。</div>
+            <div class="ai-preview-disclaimer" data-i18n="modal.ai_preview_disclaimer">香调来自公开产品资料，请核对名称和版本。</div>
         </div>
     </div>
 
@@ -220,7 +225,7 @@
             <div class="ai-lookup-row">
                 <button type="button" class="btn-primary ai-lookup-btn" id="btn-ai-lookup-notes" data-i18n="modal.ai_lookup">✨ AI 自动识别成分</button>
                 <button type="button" class="btn-outline ai-lookup-clear" id="btn-clear-notes" data-i18n="modal.clear_notes">一键清空</button>
-                <span class="ai-lookup-hint" id="ai-lookup-hint" data-i18n="modal.ai_lookup_hint">填写名称和品牌后，可用 Spark-X2.6-4B 查找公开的香调资料，核对后再填入。</span>
+                <span class="ai-lookup-hint" id="ai-lookup-hint" data-i18n="modal.ai_lookup_hint">填写名称、品牌和版本（如 EDP），搜索公开香调并查看来源。</span>
             </div>
 
             <div class="tabs">

@@ -1524,7 +1524,7 @@ class ScentMateApp {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
             if (!active()) return;
             const total = result.top.length + result.middle.length + result.base.length;
-            if (total === 0 && !(result.summary && result.citations.length)) {
+            if (total === 0 && !result.published.length && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
                 buttonFeedback.error(this.state.currentLang === 'en' ? 'No result' : '未识别');
                 return;
@@ -1554,7 +1554,13 @@ class ScentMateApp {
         const summaryEl = document.getElementById('ai-preview-summary');
         const notesEl = document.getElementById('ai-preview-notes');
 
-        document.getElementById('btn-ai-preview-apply').disabled = !(result.top.length || result.middle.length || result.base.length);
+        const hasLayers = Boolean(result.top.length || result.middle.length || result.base.length);
+        const apply = document.getElementById('btn-ai-preview-apply');
+        apply.hidden = !hasLayers;
+        apply.disabled = !hasLayers;
+        const published = document.getElementById('ai-preview-published');
+        published.hidden = !result.published.length;
+        document.getElementById('ai-preview-published-notes').value = formatManualNotes(result.published, this.state.currentLang);
         const confLabelKey = `confidence_${result.confidence || 'medium'}`;
         confidenceEl.className = `ai-preview-confidence ${result.confidence || 'medium'}`;
         confidenceEl.textContent = t[confLabelKey] || result.confidence;
@@ -1571,7 +1577,10 @@ class ScentMateApp {
                 : `<span class="ai-preview-note-empty">${isEn ? '(empty)' : '（无）'}</span>`;
             return `<div class="ai-preview-note-row"><span class="ai-preview-note-label">${this.escapeHtml(t[labelKey] || labelKey)}</span><span class="ai-preview-note-list">${items}</span></div>`;
         };
-        notesEl.innerHTML = renderLayer('top_notes', result.top) + renderLayer('middle_notes', result.middle) + renderLayer('base_notes', result.base);
+        notesEl.hidden = !hasLayers;
+        notesEl.innerHTML = hasLayers
+            ? renderLayer('top_notes', result.top) + renderLayer('middle_notes', result.middle) + renderLayer('base_notes', result.base)
+            : '';
 
         const citationsEl = document.getElementById('ai-preview-citations');
         const cites = Array.isArray(result.citations) ? result.citations : [];
@@ -1604,6 +1613,7 @@ class ScentMateApp {
             this._pendingAiLookup = null;
         });
         document.getElementById('btn-ai-preview-apply')?.addEventListener('click', () => this.applyPendingAiLookup());
+        document.getElementById('ai-preview-published-notes')?.addEventListener('click', event => event.currentTarget.select());
         const modal = document.getElementById('ai-lookup-preview-modal');
         modal?.querySelector('.modal-close')?.addEventListener('click', () => {
             modal.classList.remove('active');
