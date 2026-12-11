@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import handler from '../api/ai.js';
 import { lookupIngredient } from '../lib/ingredient-search.js';
-import { communityConsensus } from '../lib/community-notes.js';
+import { communitySuggestions } from '../lib/community-notes.js';
 import { lookupPerfumeNotes } from '../js/ai-service.js';
 
 const brand = 'Guerlain';
@@ -196,6 +196,7 @@ test('secondary links can be shown without turning their review notes into edita
     assert.deepEqual(unpack(data).top, []);
     assert.deepEqual(data.citations, []);
     assert.deepEqual(data.references, [{ url, category: 'directory' }]);
+    assert.equal(data.community, undefined);
 });
 
 const fragrantica = {
@@ -216,13 +217,14 @@ const nosetime = {
 
 test('community suggestions require agreement on each note in the same layer and edition', () => {
     const lookup = { name: 'Shalimar EDP', brand };
-    const two = communityConsensus(lookup, [fragrantica, parfumo]);
+    const two = communitySuggestions(lookup, [fragrantica, parfumo]);
     assert.equal(two.edition, 'Eau de Parfum');
+    assert.equal(two.confidence, 'medium');
     assert.deepEqual(two.notes.top.map(x => x.note), ['Bergamot']);
     assert.deepEqual(two.notes.middle.map(x => x.note), ['Iris', 'Rose']);
     assert.deepEqual(two.notes.base.map(x => x.note), ['Vanilla', 'Tonka Bean']);
     assert.deepEqual(two.notes.top[0].sources.map(x => x.directory), ['fragrantica.com', 'parfumo.com']);
-    const three = communityConsensus(lookup, [fragrantica, parfumo, nosetime]);
+    const three = communitySuggestions(lookup, [fragrantica, parfumo, nosetime]);
     assert.equal(three.notes.top[0].sources.length, 3);
     assert.deepEqual(three.notes.top[1], {
         note: 'Lemon',
@@ -254,7 +256,7 @@ test('linked Fragrantica note labels corroborate inline Parfumo note images', ()
             '![Musk](https://media.parfumo.com/notes_png/m.png?width=44)Musk'
         ].join('\n')
     };
-    const consensus = communityConsensus(lookup, [linked, images]);
+    const consensus = communitySuggestions(lookup, [linked, images]);
     assert.equal(consensus.edition, 'Eau de Toilette');
     assert.deepEqual(Object.values(consensus.notes).map(group => group.map(note => note.note)),
         [['Bergamot'], ['Jasmine Tea'], ['Musk']]);
@@ -272,7 +274,14 @@ test('repeated pages, other editions, unordered lists and review pages cannot co
         { ...parfumo, raw_content: '## Fragrance Notes\n- Bergamot\n- Rose\n- Vanilla' },
         { ...parfumo, raw_content: '## Reviews\nTop Notes\n- Bergamot\nHeart Notes\n- Rose' },
         { ...parfumo, raw_content: '## Fragrance Notes\nBase Notes\n- Bergamot\nTop Notes\n- Rose' }
-    ]) assert.equal(communityConsensus(lookup, [fragrantica, alternate]), undefined);
+    ]) {
+        const suggestions = communitySuggestions(lookup, [fragrantica, alternate]);
+        assert.equal(suggestions.confidence, 'low');
+        assert.deepEqual(suggestions.notes.top.map(note => note.note), ['Citrus', 'Bergamot', 'Lemon']);
+        for (const note of Object.values(suggestions.notes).flat()) {
+            assert.deepEqual(note.sources, [{ directory: 'fragrantica.com', url: fragrantica.url }]);
+        }
+    }
 });
 
 test('an unspecified edition prompts for clarification when multiple editions independently agree', () => {
@@ -281,8 +290,8 @@ test('an unspecified edition prompts for clarification when multiple editions in
         title: source.title.replace('Eau de Parfum', 'Eau de Toilette'),
         url: source.url.replace(/(\.html)?$/, '-edt$1')
     }));
-    assert.equal(communityConsensus({ name: 'Shalimar', brand }, [fragrantica, parfumo, ...edt]), undefined);
-    assert.equal(communityConsensus({ name: 'Shalimar EDP', brand }, [fragrantica, parfumo, ...edt]).edition, 'Eau de Parfum');
+    assert.equal(communitySuggestions({ name: 'Shalimar', brand }, [fragrantica, parfumo, ...edt]), undefined);
+    assert.equal(communitySuggestions({ name: 'Shalimar EDP', brand }, [fragrantica, parfumo, ...edt]).edition, 'Eau de Parfum');
 });
 
 test('official evidence takes priority and community search uses at most one extra basic query', async (t) => {
@@ -311,4 +320,44 @@ test('official evidence takes priority and community search uses at most one ext
     assert.equal(calls.length, 1);
     assert.equal(data.community, undefined);
     assert.deepEqual(unpack(data).top, ['佛手柑']);
+});
+
+test('Libre Eau de Toilette with YSL shows a single-source suggestion when a second directory cannot corroborate it', async (t) => {
+    const url = 'https://www.fragrantica.com/perfume/Yves-Saint-Laurent/Libre-Eau-de-Toilette-65936.html';
+    const libreEdt = {
+        url,
+        title: 'Libre Eau de Toilette Yves Saint Laurent perfume - a fragrance for women 2021',
+        raw_content: 'Top Notes\n- Bergamot\nMiddle Notes\n- Jasmine Tea\nBase Notes\n- Musk'
+    };
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (target, options) => {
+        if (target === '/api/ai') {
+            return Response.json(await lookupIngredient(JSON.parse(options.body), { tavilyKey: 'test' }));
+        }
+        assert.equal(String(target), 'https://api.tavily.com/search');
+        const request = JSON.parse(options.body);
+        assert.match(request.query, /^Yves Saint Laurent Libre Eau de Toilette/);
+        assert.equal(request.search_depth, 'basic');
+        calls.push(request);
+        return Response.json({ results: request.max_results === 14
+            ? [{
+                ...libreEdt,
+                url: 'https://www.parfumo.com/Perfumes/Yves_Saint_Laurent/libre-eau-de-parfum',
+                title: 'Libre by Yves Saint Laurent (Eau de Parfum) » Reviews',
+                raw_content: 'Top Notes\n- Lavender'
+            }]
+            : [libreEdt] });
+    });
+    const data = await lookupPerfumeNotes('Libre Eau de Toilette', 'YSL');
+    assert.equal(calls.length, 2);
+    assert.equal(data.confidence, 'low');
+    assert.deepEqual(data.top, []);
+    assert.deepEqual(data.community, {
+        edition: 'Eau de Toilette',
+        notes: {
+            top: [{ note: '佛手柑', sources: [url] }],
+            middle: [{ note: 'Jasmine Tea', sources: [url] }],
+            base: [{ note: '麝香', sources: [url] }]
+        }
+    });
 });
