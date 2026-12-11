@@ -76,7 +76,9 @@ export default async function handler(req, res) {
     const lookup = body.ingredientLookup === true ? body :
         (typeof legacyInput?.name === 'string' && typeof legacyInput.brand === 'string' ? legacyInput : null);
     const advisorResearch = body.advisorResearch === true || legacyAdvisor;
+    const noteCombination = body.noteCombination === true && !wantsSearch && !advisorResearch;
     const collectionIdentity = body.collectionIdentity === true && !wantsSearch && !advisorResearch;
+    const completionLimit = noteCombination ? 550 : collectionIdentity ? 384 : 0;
     if (lookup && !advisorResearch) {
         const name = typeof lookup.name === 'string' ? lookup.name.trim().slice(0, 80) : '';
         const brand = typeof lookup.brand === 'string' ? lookup.brand.trim().slice(0, 80) : '';
@@ -119,9 +121,9 @@ export default async function handler(req, res) {
     }
 
     const upstreamBody = { model, messages };
-    const collectionTimeout = collectionIdentity ? AbortSignal.timeout(45000) : undefined;
-    if (collectionIdentity) {
-        upstreamBody.max_tokens = 384;
+    const completionTimeout = completionLimit ? AbortSignal.timeout(noteCombination ? 22000 : 45000) : undefined;
+    if (completionLimit) {
+        upstreamBody.max_tokens = completionLimit;
         if (/^spark-x2\./i.test(model)) upstreamBody.enable_thinking = false;
     }
     if (advisorResearch) {
@@ -145,7 +147,7 @@ export default async function handler(req, res) {
     try {
         const upstream = await fetch(`${baseURL}/chat/completions`, {
             method: 'POST',
-            signal: collectionTimeout,
+            signal: completionTimeout,
             headers: {
                 'Content-Type': 'application/json',
                 Authorization: `Bearer ${apiKey}`
@@ -180,8 +182,8 @@ export default async function handler(req, res) {
 
         return res.status(200).json(data);
     } catch (error) {
-        if (collectionTimeout?.aborted) {
-            return res.status(504).json({ error: 'Collection AI request timed out' });
+        if (completionTimeout?.aborted) {
+            return res.status(504).json({ error: noteCombination ? 'Note combination search timed out' : 'Collection AI request timed out' });
         }
         return res.status(502).json({
             error: 'AI proxy request failed',

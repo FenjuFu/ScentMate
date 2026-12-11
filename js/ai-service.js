@@ -1,4 +1,4 @@
-import { DB, SCENT_TRANSLATIONS, ALL_INGREDIENTS } from './data.js';
+import { DB, SCENT_TRANSLATIONS, ALL_INGREDIENTS, localizeScentName } from './data.js';
 import { allPerfumeNotes } from './note-input.js';
 
 const CARD_MUSIC_CANDIDATE_COUNT = 8;
@@ -953,36 +953,27 @@ export async function askScentAdvisor(history, context, lang = 'zh') {
     return { content: answer, sources };
 }
 
+export const MAX_COMBINATION_NOTES = 8;
+
 export async function searchPerfumesByNoteCombination(notes, lang = 'zh', signal) {
-    const cleanNotes = Array.from(new Set((notes || []).filter(n => typeof n === 'string' && n.trim()))).slice(0, 8);
-    if (cleanNotes.length < 2) {
-        throw new Error('combo-need-two');
+    const cleanNotes = [...new Set(notes.filter(note => typeof note === 'string')
+        .map(note => localizeScentName(note.trim(), 'zh')).filter(Boolean))];
+    if (cleanNotes.length < 2 || cleanNotes.length > MAX_COMBINATION_NOTES) {
+        throw new Error('combo-note-count');
     }
-    const displayNotes = lang === 'en'
-        ? cleanNotes.map(n => SCENT_TRANSLATIONS[n] || n)
-        : cleanNotes;
 
     const payload = {
+        noteCombination: true,
         temperature: 0.4,
-        messages: [
-            {
-                role: 'system',
-                content: lang === 'en'
-                    ? 'You are a knowledgeable perfume reviewer. Given a set of fragrance notes, suggest real perfumes that prominently feature ALL of those notes together (or as close to all as realistically possible). Prefer well-known and verifiable releases. Return JSON only, with the shape {"results": [{"name": "...", "brand": "...", "reason": "one short sentence explaining how this perfume uses these notes"}]}. If you cannot find any confident match, return {"results": []}. Provide at most 6 suggestions, ordered by how strongly they match the combo. Do not invent perfumes — only list ones you are confident exist.'
-                    : '你是熟悉香水的资深评测者。给你一组香气成分，请列出真实存在、并且明显同时含有这些成分（或尽可能接近全部）的香水。请优先推荐知名度较高、可查证的作品。只返回 JSON，结构为 {"results": [{"name": "...", "brand": "...", "reason": "一句话说明这款香水如何呈现这些气味"}]}。如果没有把握，返回 {"results": []}。最多 6 条结果，按匹配度排序。不要编造香水——只列你确信存在的。'
-            },
-            {
-                role: 'user',
-                content: JSON.stringify({
-                    lang,
-                    notes: cleanNotes,
-                    displayNotes,
-                    instruction: lang === 'en'
-                        ? 'Find perfumes that contain these notes together.'
-                        : '找含有这些气味组合的香水。'
-                })
-            }
-        ]
+        messages: [{
+            role: 'system',
+            content: lang === 'en'
+                ? 'List up to six real perfumes that feature all requested notes. Skip uncertain and partial matches. Give a brief English reason for each. Return only compact JSON in the form {"results":[{"name":"...","brand":"...","reason":"..."}]}. Return {"results":[]} if unsure.'
+                : '列出最多六款明确包含所选全部香调的真实香水，跳过部分匹配和不确定的产品。每款给出简短的中文理由。仅返回紧凑的 JSON，格式为 {"results":[{"name":"...","brand":"...","reason":"..."}]}。没有把握就返回 {"results":[]}。'
+        }, {
+            role: 'user',
+            content: JSON.stringify({ notes: cleanNotes, english: cleanNotes.map(note => localizeScentName(note, 'en')) })
+        }]
     };
 
     const response = await fetch('/api/ai', {
@@ -992,20 +983,16 @@ export async function searchPerfumesByNoteCombination(notes, lang = 'zh', signal
         signal
     });
 
-    if (!response.ok) {
-        throw new Error(`ai-http-${response.status}`);
-    }
+    if (response.status === 504) throw new Error('combo-timeout');
+    if (!response.ok) throw new Error(`ai-http-${response.status}`);
     const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content || '';
-    const parsed = extractJson(content);
-    if (!parsed || !Array.isArray(parsed.results)) {
-        throw new Error('ai-invalid-json');
-    }
+    const parsed = extractJson(data?.choices?.[0]?.message?.content || '');
+    if (!Array.isArray(parsed?.results)) throw new Error('ai-invalid-json');
     return parsed.results
         .map(item => ({
-            name: typeof item.name === 'string' ? item.name.trim() : '',
-            brand: typeof item.brand === 'string' ? item.brand.trim() : '',
-            reason: typeof item.reason === 'string' ? item.reason.trim() : ''
+            name: typeof item?.name === 'string' ? item.name.trim() : '',
+            brand: typeof item?.brand === 'string' ? item.brand.trim() : '',
+            reason: typeof item?.reason === 'string' ? item.reason.trim() : ''
         }))
         .filter(item => item.name)
         .slice(0, 6);
