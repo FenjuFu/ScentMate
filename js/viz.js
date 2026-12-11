@@ -1,5 +1,5 @@
 import { localizeCollectionName, localizeScentName, DB, PROFILE_COLORS } from './data.js';
-import { buildFallbackIdentity, searchPerfumesByNoteCombination } from './ai-service.js';
+import { buildFallbackIdentity, MAX_COMBINATION_NOTES, searchPerfumesByNoteCombination } from './ai-service.js';
 import { allPerfumeNotes } from './note-input.js';
 
 export class ScentVisualization {
@@ -34,6 +34,10 @@ export class ScentVisualization {
         if (clearBtn) clearBtn.addEventListener('click', () => this.clearSelection());
         if (searchBtn) searchBtn.addEventListener('click', () => this.runComboSearch());
         modal?.querySelector('.modal-close')?.addEventListener('click', () => this.cancelComboSearch());
+        modal?.addEventListener('click', (event) => {
+            if (event.target === modal) this.cancelComboSearch();
+            if (event.target.closest('[data-combo-retry]')) void this.runComboSearch();
+        });
     }
 
     renderCard() {
@@ -124,7 +128,7 @@ export class ScentVisualization {
                 const sourceDisplay = localizeScentName(sourceId, lang);
                 const targetDisplay = localizeScentName(targetId, lang);
                 const coOccurLabel = isEn ? `Co-occurs ${d.value} time${d.value === 1 ? '' : 's'}` : `共现 ${d.value} 次`;
-                const perfumeList = this.findPerfumesWithBothNotes(sourceId, targetId);
+                const perfumeList = this.findPerfumesWithNotes([sourceId, targetId], 6).map(perfume => perfume.name);
                 const perfumeBlock = perfumeList.length
                     ? `<div style="margin-top:6px;color:#555;"><span style="color:#999;">${isEn ? 'In your collection' : '来自你收藏夹'}：</span>${perfumeList.map(name => this.app.escapeHtml(name)).join('<span style="color:#bbb;"> · </span>')}</div>`
                     : '';
@@ -399,41 +403,69 @@ export class ScentVisualization {
         this.updateSelectionBar();
     }
 
-    async runComboSearch() {
-        const notes = Array.from(this.selectedNotes);
-        if (notes.length < 2 || this.comboRequest) return;
-        const t = this.app.getTranslation().card;
-        const isEn = this.app.state.currentLang === 'en';
-        const modal = document.getElementById('combo-modal');
-        const body = document.getElementById('combo-modal-body');
-        const subtitle = document.getElementById('combo-modal-subtitle');
-        const searchBtn = document.getElementById('btn-viz-combo-search');
-        if (!modal || !body) return;
-        const displayNotes = notes.map(note => localizeScentName(note, this.app.state.currentLang)).join(' · ');
-        subtitle.textContent = (t.combo_modal_subtitle || '').replace('{0}', displayNotes);
-        body.innerHTML = `<div class="combo-modal-status">${t.combo_loading}</div>`;
-        modal.classList.add('active');
-        if (searchBtn) searchBtn.disabled = true;
-        const request = new AbortController();
-        this.comboRequest = request;
-        const timeout = setTimeout(() => request.abort(), 90000);
-        try {
-            const results = await searchPerfumesByNoteCombination(notes, this.app.state.currentLang, request.signal);
-            if (this.comboRequest !== request) return;
-            if (!results.length) {
-                body.innerHTML = `<div class="combo-modal-status">${t.combo_empty_result}</div>`;
-                return;
-            }
-            body.innerHTML = results.map(item => `
+    comboResultsMarkup(items, title) {
+        return `
+            <h3 class="combo-results-heading">${title}</h3>
+            ${items.map(item => `
                 <div class="combo-suggestion">
                     <div class="combo-suggestion-name">${this.app.escapeHtml(item.name)}</div>
                     ${item.brand ? `<div class="combo-suggestion-brand">${this.app.escapeHtml(item.brand)}</div>` : ''}
                     ${item.reason ? `<div class="combo-suggestion-reason">${this.app.escapeHtml(item.reason)}</div>` : ''}
                 </div>
-            `).join('');
+            `).join('')}
+        `;
+    }
+
+    async runComboSearch() {
+        if (this.selectedNotes.size < 2 || this.comboRequest) return;
+        const t = this.app.getTranslation().card;
+        const lang = this.app.state.currentLang;
+        const notes = [...new Set(Array.from(this.selectedNotes, note => localizeScentName(note.trim(), 'zh')))];
+        const modal = document.getElementById('combo-modal');
+        const local = document.getElementById('combo-local-results');
+        const suggestions = document.getElementById('combo-ai-results');
+        const subtitle = document.getElementById('combo-modal-subtitle');
+        const status = text => `<div class="combo-modal-status">${text}</div>`;
+        const displayNotes = notes.map(note => localizeScentName(note, lang)).join(' · ');
+        subtitle.textContent = t.combo_modal_subtitle.replace('{0}', displayNotes);
+
+        const localMatches = notes.length >= 2 ? this.findPerfumesWithNotes(notes) : [];
+        local.innerHTML = localMatches.length ? this.comboResultsMarkup(localMatches, t.combo_collection_matches) : '';
+        modal.classList.add('active');
+
+        if (notes.length < 2 || notes.length > MAX_COMBINATION_NOTES) {
+            suggestions.innerHTML = status(t.combo_note_count.replace('{0}', MAX_COMBINATION_NOTES));
+            return;
+        }
+
+        suggestions.innerHTML = status(t.combo_loading);
+        const request = new AbortController();
+        this.comboRequest = request;
+        this.updateSelectionBar();
+        const timeout = setTimeout(() => request.abort(new DOMException('Combination search timed out', 'TimeoutError')), 27000);
+        try {
+            const results = await searchPerfumesByNoteCombination(notes, lang, request.signal);
+            if (this.comboRequest !== request) return;
+
+            const identity = item => JSON.stringify([item.name.trim().toLowerCase(), (item.brand || '').trim().toLowerCase()]);
+            const reported = new Set(localMatches.map(identity));
+            const matches = results.filter(item => {
+                const id = identity(item);
+                if (reported.has(id)) return false;
+                reported.add(id);
+                return true;
+            });
+            suggestions.innerHTML = matches.length
+                ? this.comboResultsMarkup(matches, t.combo_ai_matches)
+                : status(localMatches.length ? t.combo_no_more_matches : t.combo_empty_result);
         } catch (error) {
             if (this.comboRequest === request) {
-                body.innerHTML = `<div class="combo-modal-status">${t.combo_error}</div>`;
+                const timedOut = request.signal.reason?.name === 'TimeoutError' || error.message === 'combo-timeout';
+                const message = timedOut ? t.combo_timeout : t.combo_error;
+                suggestions.innerHTML = status(`
+                    <div>${message}</div>
+                    <button type="button" class="btn-secondary collection-small-btn combo-retry" data-combo-retry>${t.combo_retry}</button>
+                `);
             }
         } finally {
             clearTimeout(timeout);
@@ -444,13 +476,15 @@ export class ScentVisualization {
         }
     }
 
-    findPerfumesWithBothNotes(noteA, noteB) {
-        const perfumes = this.app.getActiveCardPerfumes();
+    findPerfumesWithNotes(notes, limit = Infinity) {
+        const normalize = note => localizeScentName(note.trim(), 'zh').toLowerCase();
+        const selected = notes.map(normalize);
         const matches = [];
-        for (const p of perfumes) {
-            const all = new Set(allPerfumeNotes(p.notes));
-            if (all.has(noteA) && all.has(noteB)) matches.push(p.name);
-            if (matches.length >= 6) break;
+        for (const perfume of this.app.getActiveCardPerfumes()) {
+            if (typeof perfume?.name !== 'string' || !perfume.name.trim()) continue;
+            const available = new Set(allPerfumeNotes(perfume.notes).filter(note => typeof note === 'string').map(normalize));
+            if (selected.every(note => available.has(note))) matches.push(perfume);
+            if (matches.length >= limit) break;
         }
         return matches;
     }
