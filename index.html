@@ -224,32 +224,24 @@
             </div>
 
             <div class="tabs">
-                <button class="tab-btn active" data-tab="manual" data-i18n="smart.manual">手动选择</button>
+                <button class="tab-btn active" data-tab="manual" data-i18n="smart.manual">手动输入</button>
                 <button class="tab-btn" data-tab="smart" data-i18n="smart.title">智能录入（图片、文本）</button>
             </div>
 
-            <!-- Manual Picker Tab -->
+            <!-- Manual Notes Tab -->
             <div id="tab-manual" class="tab-content active">
+                <p class="manual-notes-hint" id="manual-notes-hint" data-i18n="smart.manual_hint">每种香气用空格分开，例如「佛手柑 柠檬」。香气名称内有空格时，请加双引号。</p>
                 <div class="form-group">
-                    <label class="form-label" data-i18n="modal.top_notes">前调 (Top Notes)</label>
-                    <div class="note-selector-area" id="area-top">
-                        <span style="color:#ccc; font-size:13px;" id="placeholder-top" data-i18n="modal.select_placeholder">点击选择气味...</span>
-                        <div id="selected-top" style="display:contents;"></div>
-                    </div>
+                    <label class="form-label" for="manual-notes-top" data-i18n="modal.top_notes">前调</label>
+                    <textarea class="form-input manual-notes-input" id="manual-notes-top" rows="2" aria-describedby="manual-notes-hint" spellcheck="false"></textarea>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" data-i18n="modal.middle_notes">中调 (Heart Notes)</label>
-                    <div class="note-selector-area" id="area-middle">
-                        <span style="color:#ccc; font-size:13px;" id="placeholder-middle" data-i18n="modal.select_placeholder">点击选择气味...</span>
-                        <div id="selected-middle" style="display:contents;"></div>
-                    </div>
+                    <label class="form-label" for="manual-notes-middle" data-i18n="modal.middle_notes">中调</label>
+                    <textarea class="form-input manual-notes-input" id="manual-notes-middle" rows="2" aria-describedby="manual-notes-hint" spellcheck="false"></textarea>
                 </div>
                 <div class="form-group">
-                    <label class="form-label" data-i18n="modal.base_notes">后调 (Base Notes)</label>
-                    <div class="note-selector-area" id="area-base">
-                        <span style="color:#ccc; font-size:13px;" id="placeholder-base" data-i18n="modal.select_placeholder">点击选择气味...</span>
-                        <div id="selected-base" style="display:contents;"></div>
-                    </div>
+                    <label class="form-label" for="manual-notes-base" data-i18n="modal.base_notes">后调</label>
+                    <textarea class="form-input manual-notes-input" id="manual-notes-base" rows="2" aria-describedby="manual-notes-hint" spellcheck="false"></textarea>
                 </div>
             </div>
 
@@ -365,23 +357,6 @@
             <span data-i18n="auth.google">使用 Google 登录</span>
         </button>
         <p id="google-signin-status" role="status" style="font-size: 13px; margin: 10px 0 0;" hidden></p>
-    </div>
-</div>
-
-<!-- Ingredient Picker Modal -->
-<div class="modal-overlay" id="picker-modal" style="z-index: 1100;">
-    <div class="modal-content" style="width: 800px; height: 80vh;">
-        <div class="modal-header">
-            <span style="font-size: 20px;" data-i18n="modal.select_ingredient">选择气味成分</span>
-            <button class="modal-close">&times;</button>
-        </div>
-        <div class="filter-bar" id="picker-filters"></div>
-        <div class="picker-body">
-            <div class="picker-grid" id="picker-grid"></div>
-        </div>
-        <div class="modal-footer">
-            <button class="btn-primary" id="btn-picker-done" data-i18n="common.done">完成选择</button>
-        </div>
     </div>
 </div>
 

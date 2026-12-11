@@ -1,4 +1,4 @@
-import { ALL_INGREDIENTS, SCENT_TRANSLATIONS } from './data.js';
+import { ALL_INGREDIENTS, localizeScentName, SCENT_TRANSLATIONS } from './data.js';
 
 const sectionHeading = /前调|顶调|头香|开场|中调|心调|后调|基调|尾调|底调|\b(?:(?:top|head|heart|middle|base|bottom)\s+notes?\b|(?:top|head|heart|middle|base|bottom)\b(?=\s*[:：]))/gi;
 const englishNotes = new Map();
@@ -11,6 +11,32 @@ const chineseNotes = ALL_INGREDIENTS.map(({ name }) => name).sort((a, b) => b.le
 
 export function hasScentLayerHeading(text) {
     return text.search(sectionHeading) !== -1;
+}
+
+export function formatManualNotes(notes, lang) {
+    return Array.from(notes, note => {
+        const label = localizeScentName(note, lang);
+        return /[\s"\\]/.test(label) ? `"${label.replace(/["\\]/g, '\\$&')}"` : label;
+    }).join(' ');
+}
+
+export function parseManualNotes(text, previous, lang) {
+    const originalNotes = new Map();
+    for (const note of previous) {
+        const label = localizeScentName(note, lang);
+        const matches = originalNotes.get(label) || [];
+        matches.push(note);
+        originalNotes.set(label, matches);
+    }
+
+    const notes = new Set();
+    for (const [, quoted, unquoted] of text.matchAll(/"((?:\\["\\]|[^"\\])*)"(?=\s|$)|(\S+)/g)) {
+        const input = quoted?.replace(/\\(["\\])/g, '$1') ?? unquoted;
+        if (!input.trim()) continue;
+        const original = originalNotes.get(input)?.shift();
+        notes.add(original ?? localizeScentName(input.trim(), 'zh'));
+    }
+    return notes;
 }
 
 function readNotes(text, target, allowCustom) {

@@ -1,8 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseScentNotes } from '../js/note-input.js';
+import { formatManualNotes, parseManualNotes, parseScentNotes } from '../js/note-input.js';
 import { selectImageNoteText } from '../js/image-notes.js';
 import { findImageNoteRows } from '../js/image-note-layout.js';
+
+test('manual note entry separates whitespace, accepts custom notes and preserves quoted names', () => {
+    const notes = parseManualNotes('佛手柑　柠檬  盐雾\n"White Musk"\t佛手柑', [], 'zh');
+    assert.deepEqual([...notes], ['佛手柑', '柠檬', '盐雾', '白麝香']);
+    assert.equal(parseManualNotes(' \n　 ', [], 'zh').size, 0);
+});
+
+test('a localized manual edit preserves ambiguous IDs and existing names', () => {
+    const stored = ['佛手柑', '香柠檬', '白麝香', 'Snow "accord"', '春雨\t香'];
+    const editable = formatManualNotes(stored, 'en');
+    assert.match(editable, /Bergamot Bergamot "White Musk"/);
+    assert.deepEqual([...parseManualNotes(editable + ' Lime', stored, 'en')], [...stored, '青柠']);
+});
 
 test('unlabelled English notes use the same identifiers as the picker', () => {
     const notes = parseScentNotes('Grapefruit, Pepper, Geranium.');
