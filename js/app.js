@@ -1,4 +1,4 @@
-import { DB, ALL_INGREDIENTS, localizeCollectionName, localizeScentName, TRANSLATIONS, PROFILE_COLORS } from './data.js';
+import { ALL_INGREDIENTS, localizeCollectionName, localizeScentName, TRANSLATIONS, PROFILE_COLORS } from './data.js';
 import { AuthSystem } from './auth.js';
 import { ScentVisualization } from './viz.js';
 import { buildFallbackIdentity, generateCollectionIdentity, generateCollectionMusicPairing } from './ai-service.js';
@@ -7,7 +7,9 @@ import { askScentAdvisor, lookupPerfumeNotes } from './ai-service.js';
 import { beginButtonFeedback } from './ui-feedback.js';
 import { missingPerfumes, parseInventory } from './recovery.js';
 import { DEFAULT_COLLECTION_OWNER_EMAIL, readLocalRecoverySources } from './store.js';
-import { parseScentNotes } from './note-input.js';
+import { formatManualNotes, parseManualNotes, parseScentNotes } from './note-input.js';
+
+const NOTE_LAYERS = ['top', 'middle', 'base'];
 
 const DEFAULT_PERFUMES = [
     { id: 1, name: "蓦岚 青藤", brand: "", notes: { top: ["苦橙", "罗勒"], middle: ["常春藤"], base: ["小豆蔻", "橡木苔"] } },
@@ -64,8 +66,6 @@ class ScentMateApp {
             collectionProfile: null,
             cardProfile: null,
             publicUsers: [],
-            tempNotes: { top: new Set(), middle: new Set(), base: new Set() },
-            currentPickingSection: null,
             editingId: null,
             searchQuery: ''
         };
@@ -136,7 +136,6 @@ class ScentMateApp {
         this.setOwnedCollections([]);
         document.getElementById('add-modal').classList.remove('active');
         document.getElementById('ai-lookup-preview-modal').classList.remove('active');
-        document.getElementById('picker-modal').classList.remove('active');
         this.renderPerfumeList();
         if (this.state.currentView === 'card') this.viz.renderCard();
         try {
@@ -259,7 +258,6 @@ class ScentMateApp {
         const collectionSearch = document.getElementById('collection-search');
         if (collectionSearch) collectionSearch.value = '';
         this.renderPerfumeList();
-        this.initPicker();
         this.initHomeAnimation();
         this.bindEvents();
         this.auth.init(); // sets up auth listener; onAuthChanged reloads the right data source
@@ -314,13 +312,6 @@ class ScentMateApp {
             this.renderPerfumeList();
         });
         setTimeout(() => { if (!this.state.searchQuery) searchInput.value = ''; }, 500);
-        ['top', 'middle', 'base'].forEach(section => {
-            document.getElementById(`area-${section}`).addEventListener('click', () => {
-                this.state.currentPickingSection = section;
-                document.getElementById('picker-modal').classList.add('active');
-                this.filterPicker('all', document.querySelector('#picker-filters .filter-tag'));
-            });
-        });
         
         // Modal closes
         document.querySelectorAll('[data-share-scope]').forEach(option => {
@@ -336,10 +327,6 @@ class ScentMateApp {
         });
 
         document.getElementById('btn-save-perfume').addEventListener('click', () => this.savePerfume());
-        document.getElementById('btn-picker-done').addEventListener('click', () => {
-            document.getElementById('picker-modal').classList.remove('active');
-            this.renderSelectedNotes();
-        });
 
         // Add Perfume Smart Input Tabs
         document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -357,7 +344,7 @@ class ScentMateApp {
         imageInput.addEventListener('change', (e) => this.handleImageUpload(e));
         document.getElementById('btn-smart-parse').addEventListener('click', () => this.parseSmartInput());
         document.getElementById('btn-ai-lookup-notes')?.addEventListener('click', () => this.runAiLookupNotes());
-        document.getElementById('btn-clear-notes')?.addEventListener('click', () => this.clearTempNotes());
+        document.getElementById('btn-clear-notes')?.addEventListener('click', () => this.clearManualNotes());
 
         // Feedback
         document.getElementById('btn-open-feedback')?.addEventListener('click', () => this.openFeedbackModal());
@@ -653,7 +640,6 @@ class ScentMateApp {
         }
         if (this.state.currentView === 'social') this.renderSocial();
         if (this.state.currentView === 'profile') this.auth.renderProfileView(true);
-        this.initPicker();
     }
 
     updateTexts() {
@@ -1358,26 +1344,22 @@ class ScentMateApp {
         preview.hidden = true;
         this.setImageNotesStatus('image_hint');
         this.state.editingId = id;
-        this.state.tempNotes = { top: new Set(), middle: new Set(), base: new Set() };
 
         document.querySelector('.tab-btn[data-tab="manual"]').click();
         document.querySelector('.perfume-modal-body').scrollTop = 0;
 
         const titleEl = document.getElementById('modal-title');
+        const perfume = id ? this.state.myPerfumes.find(p => p.id === id) : null;
         if (id) {
-            const perfume = this.state.myPerfumes.find(p => p.id === id);
             titleEl.textContent = t.modal.edit_perfume;
             document.getElementById('input-perfume-name').value = perfume.name;
             document.getElementById('input-perfume-brand').value = perfume.brand || '';
-            perfume.notes.top.forEach(n => this.state.tempNotes.top.add(n));
-            perfume.notes.middle.forEach(n => this.state.tempNotes.middle.add(n));
-            perfume.notes.base.forEach(n => this.state.tempNotes.base.add(n));
         } else {
             titleEl.textContent = t.modal.add_perfume;
             document.getElementById('input-perfume-name').value = '';
             document.getElementById('input-perfume-brand').value = '';
         }
-        this.renderSelectedNotes();
+        this.setManualNotes(perfume?.notes);
     }
 
     isCurrentPerfumeForm(form) {
@@ -1391,11 +1373,7 @@ class ScentMateApp {
         const name = document.getElementById('input-perfume-name').value.trim();
         if (!name) return this.showToast(t.toast.need_name, 'error');
 
-        const notes = {
-            top: Array.from(this.state.tempNotes.top),
-            middle: Array.from(this.state.tempNotes.middle),
-            base: Array.from(this.state.tempNotes.base)
-        };
+        const notes = this.getManualNotes();
 
         if (notes.top.length === 0 && notes.middle.length === 0 && notes.base.length === 0) {
             return this.showToast(t.toast.need_notes, 'error');
@@ -1515,10 +1493,9 @@ class ScentMateApp {
         return corrections;
     }
 
-    clearTempNotes() {
+    clearManualNotes() {
         const t = this.getTranslation().modal;
-        this.state.tempNotes = { top: new Set(), middle: new Set(), base: new Set() };
-        this.renderSelectedNotes();
+        this.setManualNotes();
         this.showToast(t.notes_cleared || 'cleared', 'info');
     }
 
@@ -1640,12 +1617,7 @@ class ScentMateApp {
         const { originalName, originalBrand, result } = pending;
         const total = result.top.length + result.middle.length + result.base.length;
         if (!total) return;
-        this.state.tempNotes = {
-            top: new Set(result.top),
-            middle: new Set(result.middle),
-            base: new Set(result.base)
-        };
-        this.renderSelectedNotes();
+        this.setManualNotes(result);
         document.querySelector('.tab-btn[data-tab="manual"]').click();
         const corrections = this.applyAiCorrections(originalName, originalBrand, result.nameCanonical, result.brandCanonical);
         document.getElementById('ai-lookup-preview-modal').classList.remove('active');
@@ -1666,96 +1638,33 @@ class ScentMateApp {
         if (!text.trim()) return;
         const parsed = Object.entries(parseScentNotes(text));
         if (parsed.some(([, notes]) => notes.size > 0)) {
+            const merged = this.getManualNotes();
             for (const [layer, notes] of parsed) {
-                for (const note of notes) this.state.tempNotes[layer].add(note);
+                merged[layer] = new Set([...merged[layer], ...notes]);
             }
             this.showToast(this.getTranslation().smart.parsed, 'success');
-            this.renderSelectedNotes();
+            this.setManualNotes(merged);
             document.querySelector('.tab-btn[data-tab="manual"]').click();
         } else {
             this.showToast(t.not_found, 'error');
         }
     }
 
-    // --- Picker ---
-    initPicker() {
-        const filters = document.getElementById('picker-filters');
-        filters.innerHTML = '';
-        
-        const t = this.getTranslation();
-        const allTag = document.createElement('div');
-        allTag.className = 'filter-tag active';
-        allTag.textContent = t.common.all;
-        allTag.onclick = (e) => this.filterPicker('all', e.target);
-        filters.appendChild(allTag);
-
-        Object.keys(DB.scentProfiles).forEach(profile => {
-            const tag = document.createElement('div');
-            tag.className = 'filter-tag';
-            tag.textContent = localizeScentName(profile, this.state.currentLang);
-            tag.onclick = (e) => this.filterPicker(profile, e.target);
-            filters.appendChild(tag);
-        });
-        
+    setManualNotes(notes = {}) {
+        this.perfumeForm.noteSources = notes;
+        for (const layer of NOTE_LAYERS) {
+            document.getElementById(`manual-notes-${layer}`).value =
+                formatManualNotes(notes[layer] || [], this.state.currentLang);
+        }
     }
 
-    filterPicker(category, el) {
-        document.querySelectorAll('#picker-filters .filter-tag').forEach(t => t.classList.remove('active'));
-        el.classList.add('active');
-
-        const grid = document.getElementById('picker-grid');
-        grid.innerHTML = '';
-        
-        const currentSet = this.state.tempNotes[this.state.currentPickingSection];
-
-        ALL_INGREDIENTS.forEach(item => {
-            if (category === 'all' || item.profile === category) {
-                const div = document.createElement('div');
-                div.className = `picker-item ${currentSet.has(item.name) ? 'selected' : ''}`;
-                div.textContent = localizeScentName(item.name, this.state.currentLang);
-                div.onclick = () => {
-                    if (currentSet.has(item.name)) {
-                        currentSet.delete(item.name);
-                        div.classList.remove('selected');
-                    } else {
-                        currentSet.add(item.name);
-                        div.classList.add('selected');
-                    }
-                };
-                grid.appendChild(div);
-            }
-        });
-    }
-
-    renderSelectedNotes() {
-        ['top', 'middle', 'base'].forEach(section => {
-            const container = document.getElementById(`selected-${section}`);
-            const placeholder = document.getElementById(`placeholder-${section}`);
-            container.innerHTML = '';
-            
-            const notes = Array.from(this.state.tempNotes[section]);
-            
-            if (notes.length > 0) {
-                placeholder.style.display = 'none';
-                notes.forEach(note => {
-                    const tag = document.createElement('div');
-                    tag.className = 'selected-note-tag';
-                    const displayName = localizeScentName(note, this.state.currentLang);
-                    tag.innerHTML = `${this.escapeHtml(displayName)} <span data-note="${this.escapeHtml(note)}" data-section="${section}" class="remove-note" style="cursor:pointer;font-weight:bold;">&times;</span>`;
-                    container.appendChild(tag);
-                });
-            } else {
-                placeholder.style.display = 'inline';
-            }
-        });
-
-        document.querySelectorAll('.remove-note').forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                this.state.tempNotes[e.target.getAttribute('data-section')].delete(e.target.getAttribute('data-note'));
-                this.renderSelectedNotes();
-            });
-        });
+    getManualNotes() {
+        const { noteSources } = this.perfumeForm;
+        return Object.fromEntries(NOTE_LAYERS.map(layer => {
+            const { value } = document.getElementById(`manual-notes-${layer}`);
+            const notes = parseManualNotes(value, noteSources[layer] || [], this.state.currentLang);
+            return [layer, [...notes]];
+        }));
     }
 
     processNetworkData() {
