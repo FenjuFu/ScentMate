@@ -9,6 +9,27 @@ for (const { name } of ALL_INGREDIENTS) {
 englishNotes.set('pepper', '胡椒');
 const chineseNotes = ALL_INGREDIENTS.map(({ name }) => name).sort((a, b) => b.length - a.length);
 
+export function allPerfumeNotes(notes) {
+    return ['top', 'middle', 'base', 'unlayered'].flatMap(field =>
+        Array.isArray(notes?.[field]) ? notes[field] : []);
+}
+
+export function unlayeredEvidence(notes, evidence) {
+    if (!Array.isArray(evidence) || !Array.isArray(notes)) return [];
+    const links = new Map();
+    for (const item of evidence) {
+        if (!notes.includes(item?.note) || !Array.isArray(item.sources)) continue;
+        for (const source of item.sources) {
+            if (typeof source !== 'string' || source.length > 1500 || !URL.canParse(source)) continue;
+            const url = new URL(source);
+            if (url.protocol !== 'https:' || url.username || url.password || url.port) continue;
+            if (!links.has(item.note)) links.set(item.note, new Set());
+            links.get(item.note).add(url.href);
+        }
+    }
+    return [...links].map(([note, sources]) => ({ note, sources: [...sources] }));
+}
+
 export function hasScentLayerHeading(text) {
     return text.search(sectionHeading) !== -1;
 }

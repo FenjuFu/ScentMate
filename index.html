@@ -143,11 +143,6 @@
             <div class="ai-preview-confidence" id="ai-preview-confidence"></div>
             <div class="ai-preview-summary" id="ai-preview-summary"></div>
             <div class="ai-preview-notes" id="ai-preview-notes"></div>
-            <div class="ai-preview-published" id="ai-preview-published" hidden>
-                <label for="ai-preview-published-notes" data-i18n="modal.ai_preview_published">已公开香调（未分层）</label>
-                <textarea id="ai-preview-published-notes" rows="2" readonly></textarea>
-                <p data-i18n="modal.ai_preview_published_hint">可以复制到手动输入，按需填写。</p>
-            </div>
             <div class="ai-preview-citations" id="ai-preview-citations" hidden></div>
             <div class="ai-preview-citations" id="ai-preview-community-sources" hidden></div>
             <div class="ai-preview-citations" id="ai-preview-references" hidden></div>
@@ -249,6 +244,11 @@
                 <div class="form-group">
                     <label class="form-label" for="manual-notes-base" data-i18n="modal.base_notes">后调</label>
                     <textarea class="form-input manual-notes-input" id="manual-notes-base" rows="2" aria-describedby="manual-notes-hint" spellcheck="false"></textarea>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="manual-notes-unlayered" data-i18n="modal.unlayered_notes">未分层香调</label>
+                    <textarea class="form-input manual-notes-input" id="manual-notes-unlayered" rows="2" aria-describedby="manual-notes-hint" spellcheck="false"></textarea>
+                    <div id="unlayered-note-sources" hidden></div>
                 </div>
             </div>
 

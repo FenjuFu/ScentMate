@@ -7,9 +7,10 @@ import { askScentAdvisor, lookupPerfumeNotes } from './ai-service.js';
 import { beginButtonFeedback } from './ui-feedback.js';
 import { missingPerfumes, parseInventory } from './recovery.js';
 import { DEFAULT_COLLECTION_OWNER_EMAIL, readLocalRecoverySources } from './store.js';
-import { formatManualNotes, parseManualNotes, parseScentNotes } from './note-input.js';
+import { allPerfumeNotes, formatManualNotes, parseManualNotes, parseScentNotes, unlayeredEvidence } from './note-input.js';
 
 const NOTE_LAYERS = ['top', 'middle', 'base'];
+const NOTE_FIELDS = [...NOTE_LAYERS, 'unlayered'];
 
 const DEFAULT_PERFUMES = [
     { id: 1, name: "蓦岚 青藤", brand: "", notes: { top: ["苦橙", "罗勒"], middle: ["常春藤"], base: ["小豆蔻", "橡木苔"] } },
@@ -345,6 +346,8 @@ class ScentMateApp {
         document.getElementById('btn-smart-parse').addEventListener('click', () => this.parseSmartInput());
         document.getElementById('btn-ai-lookup-notes')?.addEventListener('click', () => this.runAiLookupNotes());
         document.getElementById('btn-clear-notes')?.addEventListener('click', () => this.clearManualNotes());
+        document.getElementById('manual-notes-unlayered').addEventListener('input', () =>
+            this.renderUnlayeredSources(this.getManualNotes().unlayered));
 
         // Feedback
         document.getElementById('btn-open-feedback')?.addEventListener('click', () => this.openFeedbackModal());
@@ -759,7 +762,7 @@ class ScentMateApp {
 
         const matchesQuery = (perfume) => {
             if (!q) return true;
-            const notes = [...perfume.notes.top, ...perfume.notes.middle, ...perfume.notes.base];
+            const notes = allPerfumeNotes(perfume.notes);
             const haystack = [
                 perfume.name,
                 perfume.brand || '',
@@ -781,8 +784,9 @@ class ScentMateApp {
             const card = document.createElement('div');
             card.className = 'perfume-card';
 
-            const profiles = [...new Set([...perfume.notes.top, ...perfume.notes.middle, ...perfume.notes.base].map(n => this.getProfile(n)))];
-            const primaryNote = perfume.notes.top[0] || perfume.notes.middle[0] || perfume.notes.base[0];
+            const allNotes = allPerfumeNotes(perfume.notes);
+            const profiles = [...new Set(allNotes.map(n => this.getProfile(n)))];
+            const primaryNote = allNotes[0];
             const primaryProfile = primaryNote ? this.getProfile(primaryNote) : '其他';
             const accentColor = PROFILE_COLORS[primaryProfile] || PROFILE_COLORS['其他'];
             card.style.setProperty('--card-accent', accentColor);
@@ -802,6 +806,8 @@ class ScentMateApp {
                     <div class="note-line"><span class="note-label">${t.collection.top}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.top))}</span></div>
                     <div class="note-line"><span class="note-label">${t.collection.middle}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.middle))}</span></div>
                     <div class="note-line"><span class="note-label">${t.collection.base}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.base))}</span></div>
+                    ${perfume.notes.unlayered?.length ? `<div class="note-line"><span class="note-label">${t.modal.unlayered_notes}</span> <span>${this.escapeHtml(formatNotes(perfume.notes.unlayered))}</span></div>
+                        ${this.unlayeredSourceMarkup(perfume.notes.unlayered, perfume.unlayeredEvidence)}` : ''}
                 </div>
             `;
             container.appendChild(card);
@@ -1360,6 +1366,7 @@ class ScentMateApp {
             document.getElementById('input-perfume-name').value = '';
             document.getElementById('input-perfume-brand').value = '';
         }
+        this.perfumeForm.unlayeredEvidence = perfume?.unlayeredEvidence;
         this.setManualNotes(perfume?.notes);
     }
 
@@ -1376,20 +1383,22 @@ class ScentMateApp {
 
         const notes = this.getManualNotes();
 
-        if (notes.top.length === 0 && notes.middle.length === 0 && notes.base.length === 0) {
+        if (!allPerfumeNotes(notes).length) {
             return this.showToast(t.toast.need_notes, 'error');
         }
 
         const brand = document.getElementById('input-perfume-brand').value.trim();
+        const evidence = unlayeredEvidence(notes.unlayered, this.perfumeForm.unlayeredEvidence);
+        const record = { name, brand, notes, unlayeredEvidence: evidence };
 
         const editing = this.state.editingId;
         const activeCollection = this.getActiveOwnedCollection();
         if (!activeCollection) return;
         const nextPerfumes = editing
             ? activeCollection.perfumes.map((perfume) => perfume.id === editing
-                ? { ...perfume, name, brand, notes }
+                ? { ...perfume, ...record }
                 : perfume)
-            : [...activeCollection.perfumes, { id: Date.now(), name, brand, notes }];
+            : [...activeCollection.perfumes, { id: Date.now(), ...record }];
         const nextCollections = this.getOwnedCollections().map((item) => item.id === activeCollection.id
             ? { ...item, perfumes: nextPerfumes, updatedAt: new Date().toISOString() }
             : item);
@@ -1496,6 +1505,7 @@ class ScentMateApp {
 
     clearManualNotes() {
         const t = this.getTranslation().modal;
+        this.perfumeForm.unlayeredEvidence = [];
         this.setManualNotes();
         this.showToast(t.notes_cleared || 'cleared', 'info');
     }
@@ -1510,9 +1520,10 @@ class ScentMateApp {
         }
         if (this.aiLookupRequest) return;
         const btn = document.getElementById('btn-ai-lookup-notes');
+        const successLabel = this.state.currentLang === 'en' ? 'Recognized' : '已识别';
         const buttonFeedback = beginButtonFeedback(btn, {
             loadingLabel: t.ai_lookup_loading,
-            successLabel: this.state.currentLang === 'en' ? 'Recognized' : '已识别'
+            successLabel
         });
         if (!buttonFeedback) return;
         const form = this.perfumeForm;
@@ -1523,14 +1534,22 @@ class ScentMateApp {
         try {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
             if (!active()) return;
-            const total = result.top.length + result.middle.length + result.base.length;
-            if (total === 0 && !result.community && !result.published.length && !result.references.length && !(result.summary && result.citations.length)) {
+            const published = result.community?.notes.published
+                || result.published.map(note => ({ note, sources: result.citations }));
+            const directlyFilled = this.fillUnlayeredNotes(published);
+            const hasLayers = NOTE_LAYERS.some(layer => (result.community?.notes[layer] || result[layer]).length);
+            if (directlyFilled && !hasLayers) {
+                buttonFeedback.success(successLabel);
+                this.showToast(t.ai_unlayered_filled, 'success');
+                return;
+            }
+            if (!hasLayers && !result.references.length && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
                 buttonFeedback.error(this.state.currentLang === 'en' ? 'No result' : '未识别');
                 return;
             }
             this.showAiLookupPreview({ originalName: name, originalBrand: brand, result });
-            buttonFeedback.success(this.state.currentLang === 'en' ? 'Recognized' : '已识别');
+            buttonFeedback.success(successLabel);
         } catch (error) {
             if (!active()) return;
             console.error('[ai-lookup] failed', error);
@@ -1542,6 +1561,36 @@ class ScentMateApp {
                 this.aiLookupRequest = null;
             }
         }
+    }
+
+    fillUnlayeredNotes(published) {
+        const found = unlayeredEvidence(published.map(entry => entry.note), published);
+        if (!found.length) return false;
+
+        const manual = this.getManualNotes();
+        manual.unlayered = [...new Set([...manual.unlayered, ...found.map(entry => entry.note)])];
+        this.perfumeForm.unlayeredEvidence = unlayeredEvidence(manual.unlayered,
+            [...(this.perfumeForm.unlayeredEvidence || []), ...found]);
+        this.setManualNotes(manual);
+        document.querySelector('.tab-btn[data-tab="manual"]').click();
+        return true;
+    }
+
+    unlayeredSourceMarkup(notes, evidence) {
+        const urls = [...new Set(unlayeredEvidence(notes, evidence).flatMap(entry => entry.sources))];
+        if (!urls.length) return '';
+        const t = this.getTranslation().modal;
+        const links = urls.map(url => {
+            const site = new URL(url).hostname.replace(/^www\./, '');
+            return `<a href="${this.escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${this.escapeHtml(t.ai_community_sites[site] || site)}</a>`;
+        });
+        return `<div class="ai-preview-citations"><span class="ai-preview-citations-title">${this.escapeHtml(t.ai_preview_citations)}</span>${links.join('')}</div>`;
+    }
+
+    renderUnlayeredSources(notes) {
+        const el = document.getElementById('unlayered-note-sources');
+        el.innerHTML = this.unlayeredSourceMarkup(notes, this.perfumeForm.unlayeredEvidence);
+        el.hidden = !el.innerHTML;
     }
 
     showAiLookupPreview({ originalName, originalBrand, result }) {
@@ -1556,14 +1605,11 @@ class ScentMateApp {
 
         const community = result.community;
         const singleSource = community && result.confidence === 'low';
-        const hasLayers = Boolean(community || result.top.length || result.middle.length || result.base.length);
+        const hasLayers = NOTE_LAYERS.some(layer => (community?.notes[layer] || result[layer]).length);
         const apply = document.getElementById('btn-ai-preview-apply');
         apply.hidden = !hasLayers;
         apply.disabled = !hasLayers;
         apply.textContent = community ? t.ai_community_apply : t.ai_preview_apply;
-        const published = document.getElementById('ai-preview-published');
-        published.hidden = !result.published.length;
-        document.getElementById('ai-preview-published-notes').value = formatManualNotes(result.published, this.state.currentLang);
         const confLabelKey = `confidence_${result.confidence || 'medium'}`;
         confidenceEl.className = `ai-preview-confidence ${result.confidence || 'medium'}`;
         confidenceEl.textContent = community ? (singleSource ? t.ai_community_single_label : t.ai_community_label)
@@ -1632,7 +1678,6 @@ class ScentMateApp {
             this._pendingAiLookup = null;
         });
         document.getElementById('btn-ai-preview-apply')?.addEventListener('click', () => this.applyPendingAiLookup());
-        document.getElementById('ai-preview-published-notes')?.addEventListener('click', event => event.currentTarget.select());
         const modal = document.getElementById('ai-lookup-preview-modal');
         modal?.querySelector('.modal-close')?.addEventListener('click', () => {
             modal.classList.remove('active');
@@ -1650,13 +1695,11 @@ class ScentMateApp {
             [layer, community.notes[layer].map(({ note }) => note)])) : result;
         const total = NOTE_LAYERS.reduce((count, layer) => count + notes[layer].length, 0);
         if (!total) return;
-        if (community) {
-            const manual = this.getManualNotes();
-            this.setManualNotes(Object.fromEntries(NOTE_LAYERS.map(layer =>
-                [layer, [...new Set([...manual[layer], ...notes[layer]])]])));
-        } else {
-            this.setManualNotes(notes);
+        const manual = this.getManualNotes();
+        for (const layer of NOTE_LAYERS) {
+            manual[layer] = community ? [...new Set([...manual[layer], ...notes[layer]])] : notes[layer];
         }
+        this.setManualNotes(manual);
         document.querySelector('.tab-btn[data-tab="manual"]').click();
         const corrections = community ? []
             : this.applyAiCorrections(originalName, originalBrand, result.nameCanonical, result.brandCanonical);
@@ -1692,15 +1735,16 @@ class ScentMateApp {
 
     setManualNotes(notes = {}) {
         this.perfumeForm.noteSources = notes;
-        for (const layer of NOTE_LAYERS) {
+        for (const layer of NOTE_FIELDS) {
             document.getElementById(`manual-notes-${layer}`).value =
                 formatManualNotes(notes[layer] || [], this.state.currentLang);
         }
+        this.renderUnlayeredSources(notes.unlayered);
     }
 
     getManualNotes() {
         const { noteSources } = this.perfumeForm;
-        return Object.fromEntries(NOTE_LAYERS.map(layer => {
+        return Object.fromEntries(NOTE_FIELDS.map(layer => {
             const { value } = document.getElementById(`manual-notes-${layer}`);
             const notes = parseManualNotes(value, noteSources[layer] || [], this.state.currentLang);
             return [layer, [...notes]];
@@ -1725,7 +1769,7 @@ class ScentMateApp {
         const scentToProfile = {};
 
         perfumes.forEach(p => {
-            const allNotes = [...p.notes.top, ...p.notes.middle, ...p.notes.base];
+            const allNotes = allPerfumeNotes(p.notes);
             const uniqueNotes = [...new Set(allNotes)];
 
             uniqueNotes.forEach(note => {
@@ -2031,9 +2075,7 @@ class ScentMateApp {
             const myNotes = new Set();
             if (this.currentUser) {
                 this.getAllOwnedPerfumes().forEach(p => {
-                    p.notes.top.forEach(n => myNotes.add(n));
-                    p.notes.middle.forEach(n => myNotes.add(n));
-                    p.notes.base.forEach(n => myNotes.add(n));
+                    allPerfumeNotes(p.notes).forEach(n => myNotes.add(n));
                 });
             }
             const myNotesArray = Array.from(myNotes);
