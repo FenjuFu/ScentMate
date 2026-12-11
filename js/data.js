@@ -55,24 +55,39 @@ export const PROFILE_COLORS = {
 
 export const SCENT_TRANSLATIONS = {
     "柑橘": "Citrus", "香柠檬": "Bergamot", "柠檬": "Lemon", "苦橙": "Bitter Orange", "葡萄柚": "Grapefruit",
+    "橘子": "Mandarin Orange", "青柠": "Lime", "橙花油": "Neroli Oil", "柚子": "Pomelo",
+    "苦橙叶": "Petitgrain", "马鞭草": "Verbena", "醛": "Aldehydes",
     "克莱门丁橘": "Clementine", "小青柑": "Green Mandarin", "金橘": "Kumquat", "佛手柑": "Bergamot",
     "香橙": "Orange", "蜜橘": "Tangerine", "绿柑橘": "Green Mandarin", "橙皮": "Orange Peel", "橙子": "Orange",
     "花香": "Floral", "茉莉": "Jasmine", "玫瑰": "Rose", "依兰": "Ylang-Ylang", "铃兰": "Lily of the Valley",
+    "晚香玉": "Tuberose", "鸢尾": "Iris", "橙花": "Orange Blossom", "牡丹": "Peony",
+    "康乃馨": "Carnation", "黄葵": "Ambrette", "菩提花": "Linden Blossom", "椴树花": "Linden Flower",
+    "洋槐": "Black Locust Blossom", "老鹳草": "Cranesbill", "天芥菜": "Heliotrope", "鸢尾草": "Iris Herb",
     "白花": "White Flowers", "仙客来": "Cyclamen", "水仙": "Narcissus", "小花茉莉": "Jasmine Sambac",
     "五月玫瑰": "May Rose", "桂花": "Osmanthus", "白茉莉": "White Jasmine", "鸢尾根": "Orris Root",
     "墨红玫瑰": "Dark Red Rose", "莲花": "Lotus", "百合": "Lily",
     "奈若利橙花": "Neroli", "黄玉兰": "Magnolia Champaca", "佛罗伦萨鸢尾": "Florentine Iris", "雪绒花": "Edelweiss",
     "Hedione": "Hedione", "栀子花": "Gardenia", "马黛花": "Mate Blossom", "天竺葵": "Geranium", "木兰": "Magnolia", "兰花": "Orchid", "紫罗兰": "Violet",
     "木质": "Woody", "檀香木": "Sandalwood", "雪松": "Cedar", "香根草": "Vetiver", "广藿香": "Patchouli",
+    "沉香(乌木)": "Oud", "柏树": "Cypress", "愈创木": "Guaiac Wood", "松树": "Pine",
+    "橡木": "Oak", "杜松": "Juniper", "苔藓": "Moss", "冷杉香脂": "Fir Balsam",
+    "冷杉": "Fir", "桃花心木": "Mahogany", "梧桐": "Chinese Parasol Tree", "莎草": "Sedge",
+    "胡萝卜籽": "Carrot Seed", "不凋花": "Immortelle", "喀什米尔木": "Cashmere Wood", "榛木": "Hazel Wood",
     "沉香": "Agarwood", "奇楠": "Kinam", "巴拉圭愈创木": "Paraguayan Guaiac Wood", "檀香": "Sandalwood", "白檀": "White Sandalwood",
     "木质香": "Woody Notes", "柚木": "Teakwood", "香脂冷杉": "Balsam Fir",
     "辛辣": "Spicy", "粉红胡椒": "Pink Pepper", "黑胡椒": "Black Pepper", "小豆蔻": "Cardamom", "肉桂": "Cinnamon",
+    "生姜": "Fresh Ginger", "藏红花": "Saffron", "胡椒": "Pepper", "辛香料": "Spices", "姜": "Ginger",
     "肉豆蔻": "Nutmeg", "芫荽": "Coriander",
     "新鲜茴香": "Fresh Fennel", "茴香": "Fennel", "葛缕子": "Caraway", "莳萝籽": "Dill Seed", "八角茴香": "Star Anise",
     "四川花椒": "Sichuan Pepper", "豆蔻": "Cardamom", "丁香": "Clove", "月桂叶": "Bay Leaf",
     "美食": "Gourmand", "香草": "Vanilla", "零陵香豆": "Tonka Bean", "焦糖": "Caramel", "巧克力": "Chocolate",
+    "蜂蜜": "Honey", "咖啡": "Coffee", "杏仁": "Almond", "椰子": "Coconut", "朗姆酒": "Rum",
+    "威士忌": "Whisky", "麦芽": "Malt", "干邑白兰地": "Cognac", "大米": "Rice",
+    "豆乳": "Soy Milk", "米香": "Rice Accord", "芋头": "Taro",
     "抹茶": "Matcha", "黑巧克力": "Dark Chocolate", "可可": "Cocoa", "阿玛雷托": "Amaretto",
-    "草本": "Herbal", "薄荷": "Mint", "罗勒": "Basil", "迷迭香": "Rosemary", "鼠尾草": "Sage",
+    "薄荷": "Mint", "罗勒": "Basil", "迷迭香": "Rosemary", "鼠尾草": "Sage",
+    "茶叶": "Tea Leaves", "烟草": "Tobacco", "常春藤": "Ivy", "蓝色洋甘菊": "Blue Chamomile",
+    "绿薄荷": "Green Mint", "龙蒿": "Tarragon", "干草": "Hay", "青草": "Fresh Grass", "乌龙茶": "Oolong Tea",
     "摩洛哥艾蒿": "Moroccan Mugwort", "甜罗勒": "Sweet Basil", "胡椒薄荷": "Peppermint", "中式珠茶": "Chinese Gunpowder Tea",
     "普洱茶": "Pu-erh Tea", "茶香": "Tea Accord", "绿茶": "Green Tea", "阿萨姆红茶": "Assam Black Tea", "茶": "Tea",
     "东方美人茶": "Oriental Beauty Tea",
@@ -80,19 +95,43 @@ export const SCENT_TRANSLATIONS = {
     "薰衣草花": "Lavender Blossom",
     "马黛茶": "Mate", "橡木苔": "Oakmoss", "薰衣草": "Lavender", "尤加利": "Eucalyptus", "百里香": "Thyme",
     "果香": "Fruity", "苹果": "Apple", "桃子": "Peach", "梨": "Pear", "黑加仑": "Blackcurrant",
+    "树莓": "Raspberry", "菠萝": "Pineapple", "西瓜": "Watermelon",
     "黑醋栗": "Blackcurrant", "蜜瓜": "Melon", "草莓": "Strawberry", "青梨": "Green Pear", "青苹果": "Green Apple",
     "清新香槟果香": "Fresh Sparkling Fruity Notes",
     "杏桃": "Apricot", "甜瓜": "Sweet Melon", "樱桃": "Cherry", "无花果": "Fig",
     "树脂": "Resinous", "琥珀": "Amber", "乳香": "Frankincense", "没药": "Myrrh", "安息香": "Benzoin",
     "灰琥珀": "Gray Amber", "岩玫瑰树脂": "Rock Rose Resin", "白松香": "White Rosin", "劳丹脂": "Labdanum",
     "动物": "Animalic", "麝香": "Musk", "龙涎香": "Ambergris", "海狸香": "Castoreum", "皮革": "Leather",
+    "海藻": "Seaweed",
     "黑麝香": "Black Musk", "花香麝香": "Floral Musk", "白麝香": "White Musk", "丝绒麝香": "Velvet Musk",
     "绿叶": "Green", "紫罗兰叶": "Violet Leaf", "青绿": "Green Notes", "苦瓜": "Bitter Melon", "黄瓜": "Cucumber",
-    "松叶": "Pine Needles", "蕨类植物": "Fern", "大黄": "Rhubarb", "海盐": "Sea Salt", "醋栗叶": "Cassis Leaf"
+    "松叶": "Pine Needles", "蕨类植物": "Fern", "大黄": "Rhubarb", "海盐": "Sea Salt", "醋栗叶": "Cassis Leaf",
+    "白玉兰": "White Magnolia", "芳香": "Aromatic Notes", "粉香": "Powdery Notes", "清香": "Fresh Notes", "其他": "Other"
 };
+
+const chineseScentNames = new Map();
+for (const name of [...ALL_INGREDIENTS.map(ingredient => ingredient.name), ...Object.keys(SCENT_TRANSLATIONS)]) {
+    const english = SCENT_TRANSLATIONS[name]?.toLowerCase();
+    if (english && !chineseScentNames.has(english)) chineseScentNames.set(english, name);
+}
+
+export function localizeScentName(name, lang) {
+    if (typeof name !== 'string') return name;
+    if (lang === 'en') return Object.hasOwn(SCENT_TRANSLATIONS, name) ? SCENT_TRANSLATIONS[name] : name;
+    return chineseScentNames.get(name.toLowerCase()) || name;
+}
+
+export function localizeCollectionName(name, lang) {
+    const numbered = /^(?:收藏夹|Collection) ([1-9]\d*)$/.exec(name);
+    if (numbered) return lang === 'en' ? `Collection ${numbered[1]}` : `收藏夹 ${numbered[1]}`;
+    if (name === '默认收藏夹' || name === 'Default Collection') return lang === 'en' ? 'Default Collection' : '默认收藏夹';
+    return name;
+}
 
 export const TRANSLATIONS = {
     zh: {
+        page_title: "气味相投 - ScentMate",
+        placeholders: { perfume_name: "例如：大地、蔚蓝、五号…", brand: "例如：Hermès…" },
         smart: { manual: '手动选择', title: '智能录入（图片、文本）', image: '选择香调图片', image_hint: '选择包含清晰香调文字的图片。', text_label: '香调文字', placeholder: '输入香调，例如：葡萄柚、胡椒、天竺葵', parse: '解析香调', scanning: '正在读取图片文字…', review: '请核对识别出的文字，然后点击「解析香调」。', no_text: '没有识别到清晰的香调文字。请裁剪到香调区域、换一张原图，或直接输入。', failed: '图片文字识别失败，请重试或直接输入。', parsed: '已添加识别出的香调，请核对分组。' },
         nav: { home: "首页", collection: "气味收藏夹", card: "气味名片", social: "气味相投", login: "登录 / 注册" },
         home: { title: "记录你的嗅觉记忆", subtitle: "每一瓶香水都是一段故事。<br>记录你收藏的香水前中后调，生成你的专属气味星云。", cta: "管理我的收藏", view_card: "查看我的星云" },
@@ -110,6 +149,8 @@ export const TRANSLATIONS = {
         toast: { saved: "已保存", updated: "已更新", deleted: "已删除", need_name: "请输入香水名称", need_notes: "请至少选择一种气味成分", parsed: "已解析出成分，默认添加到中调，请自行调整", not_found: "未识别出已知成分，请手动添加或检查拼写", profile_seeded: "已为你生成默认昵称与头像，可在账户设置中继续调整", profile_saved: "账户设置已保存", avatar_uploaded: "自定义头像已载入，记得保存", avatar_invalid: "请选择 JPG、PNG 或 WEBP 图片", verification_sent: "验证邮件已发送，请前往邮箱查收", verification_checked: "邮箱验证状态已刷新", password_mismatch: "两次输入的新密码不一致", password_updated: "密码已更新", password_need_input: "请填写新密码并确认", social_load_failed: "加载公开气味资料失败，请稍后重试", music_generating: "正在重选古典音乐...", music_updated: "已换一首更贴合的古典作品", music_fallback: "AI 不可用，已改用候选作品库重新配对", music_need_perfumes: "先往收藏夹里添加香水，再为它换一首" }
     },
     en: {
+        page_title: "ScentMate",
+        placeholders: { perfume_name: "e.g. Terre d’Hermès, Bleu de Chanel, No. 5…", brand: "e.g. Hermès…" },
         smart: { manual: 'Pick notes', title: 'Smart entry (image, text)', image: 'Choose a note image', image_hint: 'Choose an image with a clear, written note list.', text_label: 'Note text', placeholder: 'Enter notes, e.g. Grapefruit, Pepper, Geranium', parse: 'Parse notes', scanning: 'Reading the image…', review: 'Review the extracted text, then select Parse notes.', no_text: 'No clear note text was found. Crop to the note list, try the original image, or type the notes.', failed: 'Could not read the image. Try again or enter the notes manually.', parsed: 'Notes added. Check the groupings before saving.' },
         nav: { home: "Home", collection: "Collection", card: "Scent Card", social: "ScentMate", login: "Login / Sign Up" },
         home: { title: "Capture Olfactory Memories", subtitle: "Every perfume tells a story.<br>Record notes to generate your scent nebula.", cta: "Manage Collection", view_card: "View My Nebula" },

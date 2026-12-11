@@ -1,4 +1,4 @@
-import { SCENT_TRANSLATIONS, DB, PROFILE_COLORS } from './data.js';
+import { localizeCollectionName, localizeScentName, DB, PROFILE_COLORS } from './data.js';
 import { buildFallbackIdentity, searchPerfumesByNoteCombination } from './ai-service.js';
 
 export class ScentVisualization {
@@ -118,9 +118,10 @@ export class ScentVisualization {
                 const tooltip = d3.select(".tooltip");
                 const sourceId = d.source.id || d.source;
                 const targetId = d.target.id || d.target;
-                const isEn = this.app.state.currentLang === 'en';
-                const sourceDisplay = isEn ? (SCENT_TRANSLATIONS[sourceId] || sourceId) : sourceId;
-                const targetDisplay = isEn ? (SCENT_TRANSLATIONS[targetId] || targetId) : targetId;
+                const lang = this.app.state.currentLang;
+                const isEn = lang === 'en';
+                const sourceDisplay = localizeScentName(sourceId, lang);
+                const targetDisplay = localizeScentName(targetId, lang);
                 const coOccurLabel = isEn ? `Co-occurs ${d.value} time${d.value === 1 ? '' : 's'}` : `共现 ${d.value} 次`;
                 const perfumeList = this.findPerfumesWithBothNotes(sourceId, targetId);
                 const perfumeBlock = perfumeList.length
@@ -189,8 +190,9 @@ export class ScentVisualization {
             .on("mouseover", (event, d) => {
                 const tooltip = d3.select(".tooltip");
                 const desc = DB.descriptions[d.id] || "独特的香气成分。";
-                const isEn = this.app.state.currentLang === 'en';
-                const displayName = isEn ? (SCENT_TRANSLATIONS[d.id] || d.id) : d.id;
+                const lang = this.app.state.currentLang;
+                const isEn = lang === 'en';
+                const displayName = localizeScentName(d.id, lang);
                 const displayDesc = isEn ? "Unique scent ingredient." : desc;
 
                 tooltip.style("opacity", 1)
@@ -208,7 +210,7 @@ export class ScentVisualization {
         this.circleSelection = circle;
 
         node.append("text")
-            .text(d => this.app.state.currentLang === 'en' ? (SCENT_TRANSLATIONS[d.id] || d.id) : d.id)
+            .text(d => localizeScentName(d.id, this.app.state.currentLang))
             .attr("dx", d => radiusScale(d.count) + 5)
             .attr("dy", ".35em")
             .style("font-size", "12px")
@@ -225,20 +227,20 @@ export class ScentVisualization {
 
     renderStats(data) {
         const t = this.app.getTranslation().card;
-        const isEn = this.app.state.currentLang === 'en';
+        const lang = this.app.state.currentLang;
         const perfumeCount = this.app.getActiveCardProfile()?.publicPerfumeCount ?? this.app.getActiveCardPerfumes().length;
         
         const topScents = [...data.nodes].sort((a,b) => b.count - a.count).slice(0, 3);
         document.getElementById('stat-top-scents').innerHTML = topScents.map(n => 
-            `<li><span>${this.app.escapeHtml(isEn ? (SCENT_TRANSLATIONS[n.id] || n.id) : n.id)}</span> <span class="stat-val">${Number(n.count) || 0}</span></li>`
+            `<li><span>${this.app.escapeHtml(localizeScentName(n.id, lang))}</span> <span class="stat-val">${Number(n.count) || 0}</span></li>`
         ).join('');
 
         const topPairs = [...data.links].sort((a,b) => b.value - a.value).slice(0, 3);
         document.getElementById('stat-top-pairs').innerHTML = topPairs.map(l => {
             const s = l.source.id || l.source;
             const target = l.target.id || l.target;
-            const sName = isEn ? (SCENT_TRANSLATIONS[s] || s) : s;
-            const tName = isEn ? (SCENT_TRANSLATIONS[target] || target) : target;
+            const sName = localizeScentName(s, lang);
+            const tName = localizeScentName(target, lang);
             return `<li><span>${this.app.escapeHtml(sName)} & ${this.app.escapeHtml(tName)}</span> <span class="stat-val">${Number(l.value) || 0}</span></li>`;
         }).join('');
 
@@ -259,7 +261,7 @@ export class ScentVisualization {
         const ownerName = profile
             ? (profile.ownerName || profile.name)
             : (this.app.currentUser ? this.app.auth.displayName(this.app.currentUser) : '');
-        const collectionName = profile ? profile.collectionName : currentCard?.name;
+        const collectionName = localizeCollectionName(profile ? profile.collectionName : currentCard?.name, lang);
         const customTitle = currentCard?.cardTitle || '';
         const customQuote = currentCard?.cardQuote || '';
         const fallbackIdentity = buildFallbackIdentity({
@@ -360,7 +362,6 @@ export class ScentVisualization {
         const chipsHost = document.getElementById('viz-selection-chips');
         const searchBtn = document.getElementById('btn-viz-combo-search');
         if (!bar || !chipsHost) return;
-        const isEn = this.app.state.currentLang === 'en';
         const notes = Array.from(this.selectedNotes);
         if (notes.length === 0) {
             bar.hidden = true;
@@ -378,7 +379,7 @@ export class ScentVisualization {
             dot.className = 'viz-selection-chip-dot';
             dot.style.background = color;
             chip.appendChild(dot);
-            chip.appendChild(document.createTextNode(isEn ? (SCENT_TRANSLATIONS[n] || n) : n));
+            chip.appendChild(document.createTextNode(localizeScentName(n, this.app.state.currentLang)));
             const remove = document.createElement('span');
             remove.className = 'viz-selection-chip-remove';
             remove.textContent = '×';
@@ -407,7 +408,7 @@ export class ScentVisualization {
         const subtitle = document.getElementById('combo-modal-subtitle');
         const searchBtn = document.getElementById('btn-viz-combo-search');
         if (!modal || !body) return;
-        const displayNotes = notes.map(n => isEn ? (SCENT_TRANSLATIONS[n] || n) : n).join(' · ');
+        const displayNotes = notes.map(note => localizeScentName(note, this.app.state.currentLang)).join(' · ');
         subtitle.textContent = (t.combo_modal_subtitle || '').replace('{0}', displayNotes);
         body.innerHTML = `<div class="combo-modal-status">${t.combo_loading}</div>`;
         modal.classList.add('active');

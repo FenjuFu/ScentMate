@@ -912,18 +912,22 @@ main {
     border: 1px solid rgba(0,0,0,0.08);
 }
 .perfume-notes {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 10px;
     font-size: 13px;
     color: #666;
     line-height: 1.6;
 }
 .note-line {
-    display: flex;
-    margin-bottom: 4px;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
 }
+.note-line > :last-child { overflow-wrap: anywhere; }
 .note-label {
     font-weight: bold;
-    width: 40px;
-    color: #999;
+    color: #777;
 }
 .card-actions {
     position: absolute;

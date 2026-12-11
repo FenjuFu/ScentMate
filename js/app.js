@@ -1,4 +1,4 @@
-import { DB, ALL_INGREDIENTS, SCENT_TRANSLATIONS, TRANSLATIONS, PROFILE_COLORS } from './data.js';
+import { DB, ALL_INGREDIENTS, localizeCollectionName, localizeScentName, TRANSLATIONS, PROFILE_COLORS } from './data.js';
 import { AuthSystem } from './auth.js';
 import { ScentVisualization } from './viz.js';
 import { buildFallbackIdentity, generateCollectionIdentity, generateCollectionMusicPairing } from './ai-service.js';
@@ -647,7 +647,10 @@ class ScentMateApp {
         this.updateTexts();
         this.auth.updateUserNav();
         this.renderPerfumeList();
-        if (this.state.currentView === 'card') this.viz.renderCard();
+        if (this.state.currentView === 'card') {
+            this.viz.renderCard();
+            this.renderCardSocial();
+        }
         if (this.state.currentView === 'social') this.renderSocial();
         if (this.state.currentView === 'profile') this.auth.renderProfileView(true);
         this.initPicker();
@@ -656,6 +659,8 @@ class ScentMateApp {
     updateTexts() {
         this.viz.updateSidebarToggle();
         const t = this.getTranslation();
+        document.documentElement.lang = this.state.currentLang;
+        document.title = t.page_title;
         document.querySelectorAll('[data-i18n]').forEach(el => {
             const keys = el.getAttribute('data-i18n').split('.');
             let value = t;
@@ -694,7 +699,8 @@ class ScentMateApp {
         const container = document.getElementById('perfume-list');
         const manager = document.getElementById('collection-manager');
         const t = this.getTranslation();
-        const isEn = this.state.currentLang === 'en';
+        const lang = this.state.currentLang;
+        const isEn = lang === 'en';
         const q = this.state.searchQuery;
         const activeCollectionProfile = this.getActiveCollectionProfile();
         const isReadonlyCollection = !!activeCollectionProfile;
@@ -734,11 +740,12 @@ class ScentMateApp {
         }
 
         if (titleEl) {
+            const name = localizeCollectionName(activeCollectionProfile?.collectionName || activeOwnedCollection?.name, lang);
             titleEl.textContent = activeCollectionProfile
                 ? (isEn
-                    ? `${activeCollectionProfile.ownerName}'s ${activeCollectionProfile.collectionName}`
-                    : `${activeCollectionProfile.ownerName} 的「${activeCollectionProfile.collectionName}」`)
-                : (activeOwnedCollection?.name || t.collection.title);
+                    ? `${activeCollectionProfile.ownerName}'s ${name}`
+                    : `${activeCollectionProfile.ownerName} 的「${name}」`)
+                : (name || t.collection.title);
         }
         if (addBtn) {
             addBtn.style.display = isReadonlyCollection ? 'none' : '';
@@ -760,19 +767,16 @@ class ScentMateApp {
 
         const formatNotes = (notes) => {
             if (!notes || notes.length === 0) return "-";
-            if (!isEn) return notes.join(", ");
-            return notes.map(n => SCENT_TRANSLATIONS[n] || n).join(", ");
+            return notes.map(note => localizeScentName(note, lang)).join(isEn ? ', ' : '、');
         };
 
         const matchesQuery = (perfume) => {
             if (!q) return true;
+            const notes = [...perfume.notes.top, ...perfume.notes.middle, ...perfume.notes.base];
             const haystack = [
                 perfume.name,
                 perfume.brand || '',
-                ...perfume.notes.top, ...perfume.notes.middle, ...perfume.notes.base,
-                ...perfume.notes.top.map(n => SCENT_TRANSLATIONS[n] || ''),
-                ...perfume.notes.middle.map(n => SCENT_TRANSLATIONS[n] || ''),
-                ...perfume.notes.base.map(n => SCENT_TRANSLATIONS[n] || '')
+                ...notes.flatMap(note => [note, localizeScentName(note, 'en'), localizeScentName(note, 'zh')])
             ].join(' ').toLowerCase();
             return haystack.includes(q);
         };
@@ -796,7 +800,7 @@ class ScentMateApp {
             const accentColor = PROFILE_COLORS[primaryProfile] || PROFILE_COLORS['其他'];
             card.style.setProperty('--card-accent', accentColor);
             card.style.setProperty('--card-tint', `${accentColor}1f`);
-            const dots = profiles.map(p => `<span class="note-dot" style="background:${PROFILE_COLORS[p] || PROFILE_COLORS['其他']}" title="${p}"></span>`).join('');
+            const dots = profiles.map(p => `<span class="note-dot" style="background:${PROFILE_COLORS[p] || PROFILE_COLORS['其他']}" title="${this.escapeHtml(localizeScentName(p, lang))}"></span>`).join('');
             const brandHtml = perfume.brand ? `<div class="perfume-brand">${this.escapeHtml(perfume.brand)}</div>` : '';
 
             card.innerHTML = `
@@ -858,7 +862,8 @@ class ScentMateApp {
     }
 
     renderCollectionManager(container, activeCollectionProfile, activeOwnedCollection) {
-        const isEn = this.state.currentLang === 'en';
+        const lang = this.state.currentLang;
+        const isEn = lang === 'en';
 
         if (activeCollectionProfile) {
             container.innerHTML = `
@@ -866,7 +871,7 @@ class ScentMateApp {
                     <div class="collection-public-head">
                         <div>
                             <div class="collection-public-owner">${this.escapeHtml(activeCollectionProfile.ownerName)}</div>
-                            <div class="collection-public-name">${this.escapeHtml(activeCollectionProfile.collectionName)}</div>
+                            <div class="collection-public-name">${this.escapeHtml(localizeCollectionName(activeCollectionProfile.collectionName, lang))}</div>
                         </div>
                         <div class="collection-public-badges">
                             ${activeCollectionProfile.publicCollectionEnabled ? `<span class="collection-status-chip active">${isEn ? 'Public collection' : '公开收藏夹'}</span>` : ''}
@@ -884,7 +889,7 @@ class ScentMateApp {
         const tabs = collections.map((item) => `
             <button class="collection-folder-tab${item.id === this.state.activeCollectionId ? ' active' : ''}" type="button" data-collection-id="${this.escapeHtml(item.id)}">
                 <span class="collection-folder-icon">▣</span>
-                <span>${this.escapeHtml(item.name)}</span>
+                <span>${this.escapeHtml(localizeCollectionName(item.name, lang))}</span>
             </button>
         `).join('');
 
@@ -1104,7 +1109,7 @@ class ScentMateApp {
             publish: '确认发布'
         };
 
-        document.getElementById('sharing-collection-name').textContent = collection.name;
+        document.getElementById('sharing-collection-name').textContent = localizeCollectionName(collection.name, this.state.currentLang);
         document.getElementById('sharing-modal-title').textContent = isEn ? 'Set sharing scope' : '设置公开范围';
         document.getElementById('sharing-intro').textContent = copy.intro;
         document.getElementById('sharing-collection-label').textContent = copy.label;
@@ -1584,7 +1589,7 @@ class ScentMateApp {
 
         const renderLayer = (labelKey, list) => {
             const items = list && list.length
-                ? list.map(n => this.escapeHtml(n)).join(' · ')
+                ? list.map(note => this.escapeHtml(localizeScentName(note, this.state.currentLang))).join(' · ')
                 : `<span class="ai-preview-note-empty">${isEn ? '(empty)' : '（无）'}</span>`;
             return `<div class="ai-preview-note-row"><span class="ai-preview-note-label">${this.escapeHtml(t[labelKey] || labelKey)}</span><span class="ai-preview-note-list">${items}</span></div>`;
         };
@@ -1687,7 +1692,7 @@ class ScentMateApp {
         Object.keys(DB.scentProfiles).forEach(profile => {
             const tag = document.createElement('div');
             tag.className = 'filter-tag';
-            tag.textContent = profile;
+            tag.textContent = localizeScentName(profile, this.state.currentLang);
             tag.onclick = (e) => this.filterPicker(profile, e.target);
             filters.appendChild(tag);
         });
@@ -1701,14 +1706,13 @@ class ScentMateApp {
         const grid = document.getElementById('picker-grid');
         grid.innerHTML = '';
         
-        const isEn = this.state.currentLang === 'en';
         const currentSet = this.state.tempNotes[this.state.currentPickingSection];
 
         ALL_INGREDIENTS.forEach(item => {
             if (category === 'all' || item.profile === category) {
                 const div = document.createElement('div');
                 div.className = `picker-item ${currentSet.has(item.name) ? 'selected' : ''}`;
-                div.textContent = isEn ? (SCENT_TRANSLATIONS[item.name] || item.name) : item.name;
+                div.textContent = localizeScentName(item.name, this.state.currentLang);
                 div.onclick = () => {
                     if (currentSet.has(item.name)) {
                         currentSet.delete(item.name);
@@ -1724,7 +1728,6 @@ class ScentMateApp {
     }
 
     renderSelectedNotes() {
-        const isEn = this.state.currentLang === 'en';
         ['top', 'middle', 'base'].forEach(section => {
             const container = document.getElementById(`selected-${section}`);
             const placeholder = document.getElementById(`placeholder-${section}`);
@@ -1737,7 +1740,7 @@ class ScentMateApp {
                 notes.forEach(note => {
                     const tag = document.createElement('div');
                     tag.className = 'selected-note-tag';
-                    const displayName = isEn ? (SCENT_TRANSLATIONS[note] || note) : note;
+                    const displayName = localizeScentName(note, this.state.currentLang);
                     tag.innerHTML = `${this.escapeHtml(displayName)} <span data-note="${this.escapeHtml(note)}" data-section="${section}" class="remove-note" style="cursor:pointer;font-weight:bold;">&times;</span>`;
                     container.appendChild(tag);
                 });
@@ -2060,13 +2063,14 @@ class ScentMateApp {
     async renderSocial() {
         const container = document.getElementById('match-list');
         const t = this.getTranslation().social;
-        const isEn = this.state.currentLang === 'en';
+        const lang = this.state.currentLang;
+        const isEn = lang === 'en';
         container.innerHTML = `<div class="collection-empty">${isEn ? 'Loading public collections...' : '正在加载公开收藏夹...'}</div>`;
 
         try {
             const session = this.collectionSession;
             const publicUsers = await loadPublicUsers(this.currentUser);
-            if (session !== this.collectionSession) return;
+            if (session !== this.collectionSession || lang !== this.state.currentLang) return;
             this.state.publicUsers = publicUsers;
 
             if (publicUsers.length === 0) {
@@ -2117,7 +2121,7 @@ class ScentMateApp {
             matches.forEach(m => {
                 const el = document.createElement('div');
                 el.className = 'match-card';
-                const commonStr = m.common.map(n => isEn ? (SCENT_TRANSLATIONS[n] || n) : n).join(", ");
+                const commonStr = m.common.map(note => localizeScentName(note, lang)).join(isEn ? ', ' : '、');
                 const avatar = this.auth.renderAvatarMarkup(m.photoURL, m.ownerName || m.name, 'match-avatar-img', 'match-avatar');
                 const badges = [
                     m.publicCollectionEnabled ? `<span class="social-badge">${this.escapeHtml(t.public_collection)}</span>` : '',
@@ -2132,7 +2136,7 @@ class ScentMateApp {
                     ${avatar}
                     <div class="match-info">
                         <div class="social-badge-row">${badges}</div>
-                        <h3 class="match-name">${this.escapeHtml(m.collectionName)}</h3>
+                        <h3 class="match-name">${this.escapeHtml(localizeCollectionName(m.collectionName, lang))}</h3>
                         <div class="social-owner-line">${this.escapeHtml(m.ownerName || m.name)}</div>
                         <div class="social-public-stats">${[
                             m.publicCollectionEnabled ? `${t.public_perfumes}: ${m.publicPerfumeCount}` : '',
