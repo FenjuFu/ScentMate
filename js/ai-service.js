@@ -920,6 +920,27 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         if (s === 'high' || s === 'medium' || s === 'low') return s;
         return 'medium';
     };
+    let community;
+    if (typeof data.community?.edition === 'string' &&
+        /^(?:Eau de (?:Parfum|Toilette|Cologne)|Extrait de Parfum)$/.test(data.community.edition)) {
+        const notes = Object.fromEntries(['top', 'middle', 'base'].map(layer => {
+            const entries = data.community.notes?.[layer];
+            const group = Array.isArray(entries) ? entries.slice(0, 8).flatMap(entry => {
+                const [note] = normalize([entry?.note]);
+                const sources = new Map();
+                for (const source of Array.isArray(entry?.sources) ? entry.sources : []) {
+                    if (typeof source?.url !== 'string' || !URL.canParse(source.url)) continue;
+                    const url = new URL(source.url);
+                    if (url.protocol !== 'https:' || url.username || url.password || url.port) continue;
+                    const directory = url.hostname.replace(/^www\./, '');
+                    if (['nosetime.com', 'fragrantica.com', 'parfumo.com'].includes(directory)) sources.set(directory, url.href);
+                }
+                return note && sources.size >= 2 ? [{ note, sources: [...sources.values()] }] : [];
+            }) : [];
+            return [layer, group];
+        }));
+        if (Object.values(notes).some(group => group.length)) community = { edition: data.community.edition, notes };
+    }
 
     return {
         brandCanonical: cleanCanonical(parsed.brand_canonical),
@@ -928,6 +949,7 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         confidence: cleanConfidence(parsed.confidence),
         citations,
         references,
+        community,
         top: parsed.confidence === 'low' ? [] : normalize(parsed.top),
         middle: parsed.confidence === 'low' ? [] : normalize(parsed.middle),
         base: parsed.confidence === 'low' ? [] : normalize(parsed.base),

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import handler from '../api/ai.js';
 import { lookupIngredient } from '../lib/ingredient-search.js';
+import { communityConsensus } from '../lib/community-notes.js';
 import { lookupPerfumeNotes } from '../js/ai-service.js';
 
 const brand = 'Guerlain';
@@ -195,4 +196,88 @@ test('secondary links can be shown without turning their review notes into edita
     assert.deepEqual(unpack(data).top, []);
     assert.deepEqual(data.citations, []);
     assert.deepEqual(data.references, [{ url, category: 'directory' }]);
+});
+
+const fragrantica = {
+    url: 'https://www.fragrantica.com/perfume/Guerlain/Shalimar-Eau-de-Parfum-53.html',
+    title: 'Shalimar Eau de Parfum Guerlain perfume - a fragrance for women 1990',
+    raw_content: '# Shalimar Eau de Parfum Guerlain\nTop notes are Citruses, Bergamot and Lemon; middle notes are Iris, Jasmine and Rose; base notes are Vanilla, Sandalwood and Tonka Bean.'
+};
+const parfumo = {
+    url: 'https://www.parfumo.com/Perfumes/Guerlain/Shalimar',
+    title: 'Shalimar by Guerlain (Eau de Parfum) » Reviews & Perfume Facts',
+    raw_content: '## Fragrance Notes\n![Top Notes](https://media.parfumo.com/top.svg) Top Notes\n[![Bergamot](https://media.parfumo.com/bergamot.png)](https://media.parfumo.com/bergamot.png)Bergamot\nHeart Notes\n- Iris\n- Rose\nBase Notes\n- Vanilla\n- Tonka bean\n\n## Reviews\nTop Notes\n- Lemon'
+};
+const nosetime = {
+    url: 'https://www.nosetime.com/xiangshui/123456-shalimar-edp.html',
+    title: '娇兰 一千零一夜（淡香精） Guerlain Shalimar Eau de Parfum, 1990 | 香水时代',
+    raw_content: '## 香调\n前调：佛手柑、柠檬\n中调：鸢尾、玫瑰\n后调：香草、零陵香豆'
+};
+
+test('community suggestions require agreement on each note in the same layer and edition', () => {
+    const lookup = { name: 'Shalimar EDP', brand };
+    const two = communityConsensus(lookup, [fragrantica, parfumo]);
+    assert.equal(two.edition, 'Eau de Parfum');
+    assert.deepEqual(two.notes.top.map(x => x.note), ['Bergamot']);
+    assert.deepEqual(two.notes.middle.map(x => x.note), ['Iris', 'Rose']);
+    assert.deepEqual(two.notes.base.map(x => x.note), ['Vanilla', 'Tonka Bean']);
+    assert.deepEqual(two.notes.top[0].sources.map(x => x.directory), ['fragrantica.com', 'parfumo.com']);
+    const three = communityConsensus(lookup, [fragrantica, parfumo, nosetime]);
+    assert.equal(three.notes.top[0].sources.length, 3);
+    assert.deepEqual(three.notes.top[1], {
+        note: 'Lemon',
+        sources: [{ directory: 'fragrantica.com', url: fragrantica.url }, { directory: 'nosetime.com', url: nosetime.url }]
+    });
+});
+
+test('repeated pages, other editions, unordered lists and review pages cannot corroborate notes', () => {
+    const lookup = { name: 'Shalimar EDP', brand };
+    for (const alternate of [
+        { ...fragrantica, url: fragrantica.url + '?copy=true' },
+        { ...parfumo, title: 'Shalimar by Guerlain (Eau de Toilette) » Reviews' },
+        { ...parfumo, title: 'Shalimar Intense by Guerlain (Eau de Parfum) » Reviews' },
+        { ...parfumo, title: 'Shalimar by Guerlain » Reviews' },
+        { ...parfumo, url: 'https://www.parfumo.com/Reviews/Shalimar' },
+        { ...parfumo, raw_content: '## Fragrance Notes\n- Bergamot\n- Rose\n- Vanilla' },
+        { ...parfumo, raw_content: '## Reviews\nTop Notes\n- Bergamot\nHeart Notes\n- Rose' },
+        { ...parfumo, raw_content: '## Fragrance Notes\nBase Notes\n- Bergamot\nTop Notes\n- Rose' }
+    ]) assert.equal(communityConsensus(lookup, [fragrantica, alternate]), undefined);
+});
+
+test('an unspecified edition prompts for clarification when multiple editions independently agree', () => {
+    const edt = [fragrantica, parfumo].map(source => ({
+        ...source,
+        title: source.title.replace('Eau de Parfum', 'Eau de Toilette'),
+        url: source.url.replace(/(\.html)?$/, '-edt$1')
+    }));
+    assert.equal(communityConsensus({ name: 'Shalimar', brand }, [fragrantica, parfumo, ...edt]), undefined);
+    assert.equal(communityConsensus({ name: 'Shalimar EDP', brand }, [fragrantica, parfumo, ...edt]).edition, 'Eau de Parfum');
+});
+
+test('official evidence takes priority and community search uses at most one extra basic query', async (t) => {
+    const calls = [];
+    let hasOfficial = false;
+    t.mock.method(globalThis, 'fetch', async (target, options) => {
+        const url = String(target);
+        if (url.startsWith(spark.baseURL)) return upstream(hasOfficial ? candidate : {});
+        if (url === candidate.source_url) return page(candidate.name, '<p>Top notes: <span>Bergamot</span></p>');
+        assert.equal(url, 'https://api.tavily.com/search');
+        const request = JSON.parse(options.body);
+        assert.equal(request.search_depth, 'basic');
+        assert.equal(request.auto_parameters, false);
+        calls.push(request.include_domains);
+        return Response.json({ results: request.include_domains.length === 3 ? [parfumo] : [fragrantica] });
+    });
+    let data = await lookupIngredient({ name: 'Shalimar EDP', brand }, { tavilyKey: 'test', spark });
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], ['nosetime.com', 'fragrantica.com', 'parfumo.com']);
+    assert.deepEqual(data.community.notes.top.map(x => x.note), ['Bergamot']);
+    assert.deepEqual(unpack(data).top, []);
+    assert.deepEqual(data.citations, []);
+    hasOfficial = true;
+    calls.length = 0;
+    data = await lookupIngredient({ name: 'Shalimar EDP', brand }, { tavilyKey: 'test', spark });
+    assert.equal(calls.length, 1);
+    assert.equal(data.community, undefined);
+    assert.deepEqual(unpack(data).top, ['佛手柑']);
 });

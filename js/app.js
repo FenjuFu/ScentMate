@@ -1524,7 +1524,7 @@ class ScentMateApp {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
             if (!active()) return;
             const total = result.top.length + result.middle.length + result.base.length;
-            if (total === 0 && !result.published.length && !result.references.length && !(result.summary && result.citations.length)) {
+            if (total === 0 && !result.community && !result.published.length && !result.references.length && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
                 buttonFeedback.error(this.state.currentLang === 'en' ? 'No result' : '未识别');
                 return;
@@ -1554,41 +1554,54 @@ class ScentMateApp {
         const summaryEl = document.getElementById('ai-preview-summary');
         const notesEl = document.getElementById('ai-preview-notes');
 
-        const hasLayers = Boolean(result.top.length || result.middle.length || result.base.length);
+        const community = result.community;
+        const hasLayers = Boolean(community || result.top.length || result.middle.length || result.base.length);
         const apply = document.getElementById('btn-ai-preview-apply');
         apply.hidden = !hasLayers;
         apply.disabled = !hasLayers;
+        apply.textContent = community ? t.ai_community_apply : t.ai_preview_apply;
         const published = document.getElementById('ai-preview-published');
         published.hidden = !result.published.length;
         document.getElementById('ai-preview-published-notes').value = formatManualNotes(result.published, this.state.currentLang);
         const confLabelKey = `confidence_${result.confidence || 'medium'}`;
         confidenceEl.className = `ai-preview-confidence ${result.confidence || 'medium'}`;
-        confidenceEl.textContent = t[confLabelKey] || result.confidence;
+        confidenceEl.textContent = community ? t.ai_community_label : t[confLabelKey] || result.confidence;
 
-        const headline = [result.brandCanonical, result.nameCanonical].filter(Boolean).join(' · ');
+        const headline = community ? [originalBrand, originalName].filter(Boolean).join(' · ')
+            : [result.brandCanonical, result.nameCanonical].filter(Boolean).join(' · ');
         const summaryPieces = [];
         if (headline) summaryPieces.push(headline);
         if (result.summary) summaryPieces.push(result.summary);
-        if (!result.citations.length && result.references.length) summaryPieces.push(t.ai_preview_references_only);
+        if (community) summaryPieces.push(t.ai_community_summary.replace('{0}', community.edition));
+        else if (!result.citations.length && result.references.length) summaryPieces.push(t.ai_preview_references_only);
         summaryEl.textContent = summaryPieces.join(isEn ? ' — ' : ' — ') || (isEn ? '(no summary)' : '（无说明）');
 
-        const renderLayer = (labelKey, list) => {
+        const communityURLs = [...new Set(NOTE_LAYERS.flatMap(layer =>
+            community?.notes[layer].flatMap(note => note.sources) || []))];
+        const renderLayer = (labelKey, layer) => {
+            const list = community ? community.notes[layer] : result[layer].map(note => ({ note }));
             const items = list && list.length
-                ? list.map(note => this.escapeHtml(localizeScentName(note, this.state.currentLang))).join(' · ')
+                ? list.map(({ note, sources }) => {
+                    const name = this.escapeHtml(localizeScentName(note, this.state.currentLang));
+                    const numbers = sources?.map(url => communityURLs.indexOf(url) + 1).join(', ');
+                    return numbers ? `${name} <small>[${numbers}]</small>` : name;
+                }).join(' · ')
                 : `<span class="ai-preview-note-empty">${isEn ? '(empty)' : '（无）'}</span>`;
             return `<div class="ai-preview-note-row"><span class="ai-preview-note-label">${this.escapeHtml(t[labelKey] || labelKey)}</span><span class="ai-preview-note-list">${items}</span></div>`;
         };
         notesEl.hidden = !hasLayers;
         notesEl.innerHTML = hasLayers
-            ? renderLayer('top_notes', result.top) + renderLayer('middle_notes', result.middle) + renderLayer('base_notes', result.base)
+            ? renderLayer('top_notes', 'top') + renderLayer('middle_notes', 'middle') + renderLayer('base_notes', 'base')
             : '';
 
         const renderLinks = (elementId, title, sources) => {
             const container = document.getElementById(elementId);
-            const links = sources.map(({ url, category }) => {
+            const links = sources.map(({ url, category, number }) => {
                 try {
                     const u = new URL(url);
-                    const label = [t.ai_reference_types[category], u.hostname.replace(/^www\./, '')].filter(Boolean).join(' · ');
+                    const site = u.hostname.replace(/^www\./, '');
+                    const label = number ? `[${number}] ${t.ai_community_sites[site] || site}`
+                        : [t.ai_reference_types[category], site].filter(Boolean).join(' · ');
                     return `<a href="${this.escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${this.escapeHtml(label)}</a>`;
                 } catch {
                     return '';
@@ -1598,7 +1611,8 @@ class ScentMateApp {
             container.hidden = !links;
         };
         renderLinks('ai-preview-citations', t.ai_preview_citations, result.citations.map(url => ({ url })));
-        renderLinks('ai-preview-references', t.ai_preview_references, result.references);
+        renderLinks('ai-preview-community-sources', t.ai_community_sources, communityURLs.map((url, i) => ({ url, number: i + 1 })));
+        renderLinks('ai-preview-references', t.ai_preview_references, result.references.filter(link => !communityURLs.includes(link.url)));
 
         modal.classList.add('active');
         this.bindAiPreviewOnce();
@@ -1626,14 +1640,24 @@ class ScentMateApp {
         if (!pending) return;
         const t = this.getTranslation().modal;
         const { originalName, originalBrand, result } = pending;
-        const total = result.top.length + result.middle.length + result.base.length;
+        const community = result.community;
+        const notes = community ? Object.fromEntries(NOTE_LAYERS.map(layer =>
+            [layer, community.notes[layer].map(({ note }) => note)])) : result;
+        const total = NOTE_LAYERS.reduce((count, layer) => count + notes[layer].length, 0);
         if (!total) return;
-        this.setManualNotes(result);
+        if (community) {
+            const manual = this.getManualNotes();
+            this.setManualNotes(Object.fromEntries(NOTE_LAYERS.map(layer =>
+                [layer, [...new Set([...manual[layer], ...notes[layer]])]])));
+        } else {
+            this.setManualNotes(notes);
+        }
         document.querySelector('.tab-btn[data-tab="manual"]').click();
-        const corrections = this.applyAiCorrections(originalName, originalBrand, result.nameCanonical, result.brandCanonical);
+        const corrections = community ? []
+            : this.applyAiCorrections(originalName, originalBrand, result.nameCanonical, result.brandCanonical);
         document.getElementById('ai-lookup-preview-modal').classList.remove('active');
         this._pendingAiLookup = null;
-        this.showToast((t.ai_lookup_success || 'Filled {0}').replace('{0}', String(total)), 'success');
+        this.showToast(community ? t.ai_community_applied : (t.ai_lookup_success || 'Filled {0}').replace('{0}', String(total)), 'success');
         if (corrections.length) {
             const isEn = this.state.currentLang === 'en';
             const note = isEn
