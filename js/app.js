@@ -1555,6 +1555,7 @@ class ScentMateApp {
         const notesEl = document.getElementById('ai-preview-notes');
 
         const community = result.community;
+        const singleSource = community && result.confidence === 'low';
         const hasLayers = Boolean(community || result.top.length || result.middle.length || result.base.length);
         const apply = document.getElementById('btn-ai-preview-apply');
         apply.hidden = !hasLayers;
@@ -1565,14 +1566,18 @@ class ScentMateApp {
         document.getElementById('ai-preview-published-notes').value = formatManualNotes(result.published, this.state.currentLang);
         const confLabelKey = `confidence_${result.confidence || 'medium'}`;
         confidenceEl.className = `ai-preview-confidence ${result.confidence || 'medium'}`;
-        confidenceEl.textContent = community ? t.ai_community_label : t[confLabelKey] || result.confidence;
+        confidenceEl.textContent = community ? (singleSource ? t.ai_community_single_label : t.ai_community_label)
+            : t[confLabelKey] || result.confidence;
 
         const headline = community ? [originalBrand, originalName].filter(Boolean).join(' · ')
             : [result.brandCanonical, result.nameCanonical].filter(Boolean).join(' · ');
         const summaryPieces = [];
         if (headline) summaryPieces.push(headline);
         if (result.summary) summaryPieces.push(result.summary);
-        if (community) summaryPieces.push(t.ai_community_summary.replace('{0}', community.edition));
+        if (community) {
+            const summary = singleSource ? t.ai_community_single_summary : t.ai_community_summary;
+            summaryPieces.push(summary.replace('{0}', community.edition));
+        }
         else if (!result.citations.length && result.references.length) summaryPieces.push(t.ai_preview_references_only);
         summaryEl.textContent = summaryPieces.join(isEn ? ' — ' : ' — ') || (isEn ? '(no summary)' : '（无说明）');
 

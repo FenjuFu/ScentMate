@@ -920,6 +920,7 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         if (s === 'high' || s === 'medium' || s === 'low') return s;
         return 'medium';
     };
+    const confidence = cleanConfidence(parsed.confidence);
     let community;
     if (typeof data.community?.edition === 'string' &&
         /^(?:Eau de (?:Parfum|Toilette|Cologne)|Extrait de Parfum)$/.test(data.community.edition)) {
@@ -935,7 +936,8 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
                     const directory = url.hostname.replace(/^www\./, '');
                     if (['nosetime.com', 'fragrantica.com', 'parfumo.com'].includes(directory)) sources.set(directory, url.href);
                 }
-                return note && sources.size >= 2 ? [{ note, sources: [...sources.values()] }] : [];
+                const minimumSources = confidence === 'low' ? 1 : 2;
+                return note && sources.size >= minimumSources ? [{ note, sources: [...sources.values()] }] : [];
             }) : [];
             return [layer, group];
         }));
@@ -946,14 +948,14 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         brandCanonical: cleanCanonical(parsed.brand_canonical),
         nameCanonical: cleanCanonical(parsed.name_canonical),
         summary: typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 400) : '',
-        confidence: cleanConfidence(parsed.confidence),
+        confidence,
         citations,
         references,
         community,
-        top: parsed.confidence === 'low' ? [] : normalize(parsed.top),
-        middle: parsed.confidence === 'low' ? [] : normalize(parsed.middle),
-        base: parsed.confidence === 'low' ? [] : normalize(parsed.base),
-        published: parsed.confidence === 'low' ? [] : normalize(parsed.published)
+        top: confidence === 'low' ? [] : normalize(parsed.top),
+        middle: confidence === 'low' ? [] : normalize(parsed.middle),
+        base: confidence === 'low' ? [] : normalize(parsed.base),
+        published: confidence === 'low' ? [] : normalize(parsed.published)
     };
 }
 
