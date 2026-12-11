@@ -61,9 +61,12 @@ open http://localhost:4321
 | `AI_SEARCH_BASE_URL` | （可选）联网检索专用 base URL，如 `https://api.perplexity.ai` 或同一 OpenAI base URL |
 | `AI_SEARCH_API_KEY` | 联网检索服务的 API Key；与默认服务使用同一基地址时可复用 `AI_API_KEY` |
 | `AI_SEARCH_MODEL` | 联网检索模型，如 OpenAI 的 `gpt-5-search-api` 或 Perplexity 的 `sonar-pro` |
+| `TAVILY_API_KEY` | （可选，仅服务端）用于自动识别香调的网页搜索 API Key |
 | `GITHUB_TOKEN` | 用于「意见反馈」自动创建 Issue 的 PAT（`public_repo` 权限即可） |
 
-香水顾问使用 Spark-X2.6-4B 的讯飞 MaaS 联网搜索，并结合收藏夹生成回答。顾问展示已核对的品牌商品页；已有参考条目可直接引用，新候选需通过受支持官网的商品标题核对。未取得合适来源时会提示补充具体款式或浓度。收藏夹风格分析直接调用默认模型。「自动识别成分」同样使用 Spark-X2.6-4B 和讯飞联网搜索，只填公开资料中有明确层次的香调。旧版客户端仍可使用 `AI_SEARCH_*` 配置。
+香水顾问使用 Spark-X2.6-4B 的讯飞 MaaS 联网搜索，并结合收藏夹生成回答。顾问展示已核对的品牌商品页；已有参考条目可直接引用，新候选需通过受支持官网的商品标题核对。未取得合适来源时会提示补充具体款式或浓度。收藏夹风格分析直接调用默认模型。
+
+「自动识别成分」可以查询 Santa Maria Novella、D.S. & Durga 和 Fueguia 1833 的官网商品搜索 API，并用官网商品站点地图作为备用。配置 `TAVILY_API_KEY` 后，未找到的商品还可以通过 Tavily 搜索受支持的品牌官网和公开的零售、香水资料库、媒体及讨论页面，其次使用 `AI_SEARCH_*` 和 Spark 联网搜索。官网明确分层的香调可以填到前、中、后调，未分层的香调和站外补充资料分别显示。
 
 Firebase 配置写在 [js/firebase-config.js](js/firebase-config.js)。
 

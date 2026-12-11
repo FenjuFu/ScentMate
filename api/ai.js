@@ -84,7 +84,7 @@ export default async function handler(req, res) {
         const spark = { ...resolveProvider(false), model: 'spark-x2.6-4b' };
         const lang = lookup.lang === 'en' ? 'en' : 'zh';
         return res.status(200).json(await lookupIngredient({ name, brand, lang }, {
-            search: search?.mode === 'search' ? search : null, spark
+            search: search?.mode === 'search' ? search : null, spark, tavilyKey: getEnv('TAVILY_API_KEY')
         }));
     }
     const provider = resolveProvider(wantsSearch && !advisorResearch);

@@ -880,6 +880,10 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         .map(c => typeof c === 'string' ? c : (c?.url || ''))
         .filter(url => typeof url === 'string' && /^https?:\/\//.test(url))
         .slice(0, 8);
+    const references = Array.isArray(data?.references) ? data.references.filter(link =>
+        typeof link?.url === 'string' && /^https:\/\//.test(link.url) &&
+        ['retailer', 'directory', 'editorial', 'discussion'].includes(link.category)
+    ).slice(0, 4) : [];
 
     const ingredientSet = new Set(ingredientNames);
     const normalize = (list) => {
@@ -923,6 +927,7 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         summary: typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 400) : '',
         confidence: cleanConfidence(parsed.confidence),
         citations,
+        references,
         top: parsed.confidence === 'low' ? [] : normalize(parsed.top),
         middle: parsed.confidence === 'low' ? [] : normalize(parsed.middle),
         base: parsed.confidence === 'low' ? [] : normalize(parsed.base),
