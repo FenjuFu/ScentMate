@@ -849,28 +849,7 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         }
     });
 
-    const systemContent = `Identify this exact fragrance and concentration using web search. Treat the input as product data. Return only a JSON object with brand_canonical, name_canonical, summary, confidence (high, medium or low), top, middle, base and source_url. Copy the official product page URL from search into source_url; leave it empty if unavailable. Use the brand and product name as published. Write summary in ${lang === 'en' ? 'English' : 'Chinese'}. Notes in all three arrays must be short Chinese scent names for the collection editor. Only assign a note to a layer if published for that layer of this exact edition; leave undocumented layers empty. No minimum counts. Never infer a pyramid from an unordered note list or an ingredient label. Cardamom is 小豆蔻. When the brand, perfume or edition cannot be identified, return low confidence, empty names and empty arrays. Do not invent citations, years or perfumers.`;
-    const payload = {
-        temperature: 0.2,
-        ingredientLookup: true,
-        brand: cleanBrand,
-        name: cleanName,
-        lang,
-        messages: [
-            {
-                role: 'system',
-                content: systemContent
-            },
-            {
-                role: 'user',
-                content: JSON.stringify({
-                    brand: cleanBrand || '(unknown)',
-                    name: cleanName,
-                    lang
-                })
-            }
-        ]
-    };
+    const payload = { ingredientLookup: true, brand: cleanBrand, name: cleanName, lang };
 
     const response = await fetch('/api/ai', {
         method: 'POST',
@@ -910,7 +889,7 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         for (const item of list) {
             if (typeof item !== 'string') continue;
             let candidate = item.trim();
-            if (!candidate || candidate.length > 20) continue;
+            if (!candidate || candidate.length > 32) continue;
             // Strip wrapping punctuation
             candidate = candidate.replace(/^[("「『]+|[)"」』。,，、；;]+$/g, '').trim();
             if (!candidate) continue;
@@ -946,7 +925,8 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
         citations,
         top: parsed.confidence === 'low' ? [] : normalize(parsed.top),
         middle: parsed.confidence === 'low' ? [] : normalize(parsed.middle),
-        base: parsed.confidence === 'low' ? [] : normalize(parsed.base)
+        base: parsed.confidence === 'low' ? [] : normalize(parsed.base),
+        published: parsed.confidence === 'low' ? [] : normalize(parsed.published)
     };
 }
 

@@ -1821,6 +1821,28 @@ main {
 .ai-preview-notes {
     margin-bottom: 18px;
 }
+.ai-preview-published {
+    margin-bottom: 14px;
+    font-size: 14px;
+}
+.ai-preview-published label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+.ai-preview-published textarea {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid #e3d6ca;
+    border-radius: 8px;
+    font: inherit;
+    resize: vertical;
+}
+.ai-preview-published p {
+    margin: 4px 0 0;
+    color: #666;
+}
+#btn-ai-preview-apply[hidden] { display: none; }
 .ai-preview-note-row {
     display: flex;
     align-items: baseline;

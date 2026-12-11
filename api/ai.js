@@ -1,4 +1,5 @@
-import { ingredientReference, references, verifiedProducts } from '../lib/advisor-sources.js';
+import { references, verifiedProducts } from '../lib/advisor-sources.js';
+import { lookupIngredient } from '../lib/ingredient-search.js';
 
 function readJsonBody(req) {
     if (!req.body) return {};
@@ -75,8 +76,18 @@ export default async function handler(req, res) {
     const lookup = body.ingredientLookup === true ? body :
         (typeof legacyInput?.name === 'string' && typeof legacyInput.brand === 'string' ? legacyInput : null);
     const advisorResearch = body.advisorResearch === true || legacyAdvisor;
-    const sparkLookup = advisorResearch || Boolean(lookup);
-    const provider = resolveProvider(wantsSearch && !sparkLookup);
+    if (lookup && !advisorResearch) {
+        const name = typeof lookup.name === 'string' ? lookup.name.trim().slice(0, 80) : '';
+        const brand = typeof lookup.brand === 'string' ? lookup.brand.trim().slice(0, 80) : '';
+        if (!name) return res.status(400).json({ error: 'Fragrance name is required' });
+        const search = getEnv('AI_SEARCH_MODEL') ? resolveProvider(true) : null;
+        const spark = { ...resolveProvider(false), model: 'spark-x2.6-4b' };
+        const lang = lookup.lang === 'en' ? 'en' : 'zh';
+        return res.status(200).json(await lookupIngredient({ name, brand, lang }, {
+            search: search?.mode === 'search' ? search : null, spark
+        }));
+    }
+    const provider = resolveProvider(wantsSearch && !advisorResearch);
     const { baseURL, apiKey, model, mode } = provider;
     if (!advisorResearch && body.requireSources && (mode !== 'search' || !getEnv('AI_SEARCH_MODEL'))) {
         return res.status(503).json({ error: 'Web search is not configured' });
@@ -107,19 +118,10 @@ export default async function handler(req, res) {
     }
 
     const upstreamBody = { model, messages };
-    const noteReference = lookup && ingredientReference(lookup.brand, lookup.name);
-    if (noteReference) {
-        upstreamBody.messages = [
-            ...messages.slice(0, -1),
-            { role: 'user', content: messages.at(-1).content + '\nVerified brand product page data: ' + JSON.stringify(noteReference) }
-        ];
-    }
-    if (sparkLookup) {
+    if (advisorResearch) {
         upstreamBody.model = 'spark-x2.6-4b';
         upstreamBody.thinking = { type: 'disabled' };
         upstreamBody.tools = [{ type: 'web_search', web_search: { enable: true } }];
-    }
-    if (advisorResearch) {
         const catalog = references.map(({ brand, name, notes }) => ({ brand, name, notes }));
         upstreamBody.messages = [{
             role: 'system', content: 'Find real fragrances matching the latest user request. Respect the requested brand and exact variant. For follow-ups resolve the brand from recent turns. Return ONLY a JSON array of at most four objects with brand, name (including concentration), url. You can select relevant entries from this verified list using their exact name and brand and null url. For other products copy a product URL from web search; never compose one. For a requested count, select that many distinct matching entries when available. A request for extra detail about one selection still allows the other matching selections. Do not fill a quota with unrelated products. Return [] if no match. Verified list: ' + JSON.stringify(catalog)
@@ -163,28 +165,6 @@ export default async function handler(req, res) {
         if (advisorResearch) {
             const products = await verifiedProducts(data?.choices?.[0]?.message?.content || '');
             return res.status(200).json(researchResult(products, legacyAdvisor));
-        }
-        if (lookup && data.choices?.[0]?.message) {
-            const message = data.choices[0].message;
-            let parsed;
-            try { parsed = JSON.parse(message.content.trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')); } catch { /* No usable candidate. */ }
-            const [source] = noteReference ? [noteReference] : await verifiedProducts(JSON.stringify([{
-                brand: parsed?.brand_canonical, name: parsed?.name_canonical, url: parsed?.source_url
-            }]));
-            data.citations = source ? [source.url, ...(source.pyramidSource ? [source.pyramidSource] : [])] : [];
-            if (source?.pyramid) {
-                message.content = JSON.stringify({
-                    brand_canonical: source.brand, name_canonical: source.name,
-                    summary: lookup.lang === 'en' ? source.notes : source.notesZh,
-                    confidence: 'high', ...source.pyramid
-                });
-            } else if (source?.notes) {
-                const summary = lookup.lang === 'en' ? 'Published notes (no documented layers): ' + source.notes : '官网列出的香调（未分前中后调）：' + source.notesZh;
-                message.content = JSON.stringify({ brand_canonical: source.brand, name_canonical: source.name, summary, confidence: 'high', top: [], middle: [], base: [] });
-            } else if (!source || parsed?.confidence !== 'high') {
-                // An unordered brand note list cannot substantiate a top/heart/base pyramid.
-                message.content = JSON.stringify({ confidence: 'low', top: [], middle: [], base: [] });
-            }
         }
         // Pass through Perplexity citations if present so the client can show sources.
         if (Array.isArray(data?.citations) && !data?.choices?.[0]?.citations) {
