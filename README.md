@@ -68,6 +68,8 @@ open http://localhost:4321
 
 「自动识别成分」可以查询 Santa Maria Novella、D.S. & Durga 和 Fueguia 1833 的官网商品搜索 API，并用官网商品站点地图作为备用。配置 `TAVILY_API_KEY` 后，未找到的商品还可以通过 Tavily 搜索受支持的品牌官网和公开的零售、香水资料库、媒体及讨论页面，其次使用 `AI_SEARCH_*` 和 Spark 联网搜索。官网明确分层的香调可以填到前、中、后调，未分层的香调和站外补充资料分别显示。
 
+没有可核实的官网香调时，系统可根据香水时代、Fragrantica 和 Parfumo 的产品页提供社区建议。每项建议需要至少两个资料库对同一产品、浓度及香调层次有相同记录。预览逐项标注来源，用户确认后把建议加入录入表单。单来源继续作为补充资料展示。Tavily 使用基础搜索，首次结果不足时最多补查一次。
+
 Firebase 配置写在 [js/firebase-config.js](js/firebase-config.js)。
 
 ---
