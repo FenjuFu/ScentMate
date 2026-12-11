@@ -1,6 +1,8 @@
 import { DB, SCENT_TRANSLATIONS, ALL_INGREDIENTS } from './data.js';
 import { allPerfumeNotes } from './note-input.js';
 
+const CARD_MUSIC_CANDIDATE_COUNT = 8;
+
 const PROFILE_FEELINGS = {
     zh: {
         "木质": ["静谧", "森林", "沉稳"],
@@ -624,7 +626,7 @@ export async function generateCollectionIdentity(collection, lang = 'zh', { sign
     const impressionKeywords = buildImpressionKeywords(topSoulScents, lang);
     const styleGuide = STYLE_CONSTRAINTS[lang] || STYLE_CONSTRAINTS.zh;
     const candidates = rankMusicCandidates(topSoulScents, impressionKeywords, notes)
-        .slice(0, 8)
+        .slice(0, CARD_MUSIC_CANDIDATE_COUNT)
         .map(({ piece }) => ({
             id: piece.id,
             title: piece.title,
@@ -723,10 +725,11 @@ export function chooseAnotherCollectionTrack(collection, lang = 'zh') {
     const notes = collectNotes(collection);
     const topSoulScents = computeTopSoulScents(collection);
     const impressionKeywords = buildImpressionKeywords(topSoulScents, lang);
-    const ranked = rankMusicCandidates(topSoulScents, impressionKeywords, notes);
-    const currentMusicId = collection.musicId || ranked[0]?.piece.id;
-    const nextPiece = ranked.find(({ piece }) => piece.id !== currentMusicId)?.piece || ranked[0].piece;
-    return buildMusicPayload(nextPiece, topSoulScents, impressionKeywords, lang);
+    const ranked = rankMusicCandidates(topSoulScents, impressionKeywords, notes).slice(0, CARD_MUSIC_CANDIDATE_COUNT);
+    const currentMusicId = collection.musicId || ranked[0].piece.id;
+    const currentIndex = ranked.findIndex(({ piece }) => piece.id === currentMusicId);
+    const { piece } = ranked[(currentIndex + 1) % ranked.length];
+    return buildMusicPayload(piece, topSoulScents, impressionKeywords, lang);
 }
 
 export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
