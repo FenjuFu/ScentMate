@@ -1103,20 +1103,9 @@ main {
     letter-spacing: 0.5px;
     margin-bottom: 8px;
 }
-.combo-suggestion-reason {
+.combo-suggestion-source {
+    color: var(--brand-orange);
     font-size: 13px;
-    color: #555;
-    line-height: 1.7;
-}
-.combo-modal-footer {
-    margin-top: 16px;
-    padding-top: 12px;
-    border-top: 1px solid #f0f0f0;
-}
-.combo-modal-disclaimer {
-    font-size: 11px;
-    color: #b0b0b0;
-    line-height: 1.5;
 }
 .card-sidebar {
     width: 320px;

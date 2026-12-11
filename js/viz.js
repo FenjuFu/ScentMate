@@ -403,14 +403,14 @@ export class ScentVisualization {
         this.updateSelectionBar();
     }
 
-    comboResultsMarkup(items, title) {
+    comboResultsMarkup(items, title, sourceLabel) {
         return `
             <h3 class="combo-results-heading">${title}</h3>
             ${items.map(item => `
                 <div class="combo-suggestion">
                     <div class="combo-suggestion-name">${this.app.escapeHtml(item.name)}</div>
                     ${item.brand ? `<div class="combo-suggestion-brand">${this.app.escapeHtml(item.brand)}</div>` : ''}
-                    ${item.reason ? `<div class="combo-suggestion-reason">${this.app.escapeHtml(item.reason)}</div>` : ''}
+                    ${sourceLabel ? `<a class="combo-suggestion-source" href="${this.app.escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${sourceLabel}</a>` : ''}
                 </div>
             `).join('')}
         `;
@@ -423,7 +423,7 @@ export class ScentVisualization {
         const notes = [...new Set(Array.from(this.selectedNotes, note => localizeScentName(note.trim(), 'zh')))];
         const modal = document.getElementById('combo-modal');
         const local = document.getElementById('combo-local-results');
-        const suggestions = document.getElementById('combo-ai-results');
+        const suggestions = document.getElementById('combo-source-results');
         const subtitle = document.getElementById('combo-modal-subtitle');
         const status = text => `<div class="combo-modal-status">${text}</div>`;
         const displayNotes = notes.map(note => localizeScentName(note, lang)).join(' · ');
@@ -442,9 +442,9 @@ export class ScentVisualization {
         const request = new AbortController();
         this.comboRequest = request;
         this.updateSelectionBar();
-        const timeout = setTimeout(() => request.abort(new DOMException('Combination search timed out', 'TimeoutError')), 27000);
+        const timeout = setTimeout(() => request.abort(new DOMException('Combination search timed out', 'TimeoutError')), 12000);
         try {
-            const results = await searchPerfumesByNoteCombination(notes, lang, request.signal);
+            const results = await searchPerfumesByNoteCombination(notes, request.signal);
             if (this.comboRequest !== request) return;
 
             const identity = item => JSON.stringify([item.name.trim().toLowerCase(), (item.brand || '').trim().toLowerCase()]);
@@ -456,7 +456,7 @@ export class ScentVisualization {
                 return true;
             });
             suggestions.innerHTML = matches.length
-                ? this.comboResultsMarkup(matches, t.combo_ai_matches)
+                ? this.comboResultsMarkup(matches, t.combo_reference_matches, t.combo_source)
                 : status(localMatches.length ? t.combo_no_more_matches : t.combo_empty_result);
         } catch (error) {
             if (this.comboRequest === request) {

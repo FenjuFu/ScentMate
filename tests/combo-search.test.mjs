@@ -8,7 +8,7 @@ function mockCombinationModal(t) {
     const elements = new Map([
         ['combo-modal', { classList: new Set() }],
         ['combo-local-results', {}],
-        ['combo-ai-results', {}],
+        ['combo-source-results', {}],
         ['combo-modal-subtitle', {}]
     ]);
     const originalDocument = globalThis.document;
@@ -32,17 +32,17 @@ function mockCombinationModal(t) {
         },
         updateSelectionBar() {}
     });
-    return { viz, local: elements.get('combo-local-results'), suggestions: elements.get('combo-ai-results') };
+    return { viz, local: elements.get('combo-local-results'), suggestions: elements.get('combo-source-results') };
 }
 
-test('combination search shows exact collection matches while faster AI supplements load', async (t) => {
+test('combination search shows exact collection matches while published fragrance notes load', async (t) => {
     const { viz, local, suggestions } = mockCombinationModal(t);
     let respond;
     t.mock.method(globalThis, 'fetch', async (url, options) => {
         assert.equal(url, '/api/ai');
-        const { noteCombination, messages } = JSON.parse(options.body);
+        const { noteCombination, notes } = JSON.parse(options.body);
         assert.equal(noteCombination, true);
-        assert.deepEqual(JSON.parse(messages.at(-1).content).english, ['Benzoin', 'Labdanum']);
+        assert.deepEqual(notes, ['安息香', '劳丹脂']);
         assert.ok(options.signal instanceof AbortSignal);
         return new Promise(resolve => { respond = resolve; });
     });
@@ -50,15 +50,17 @@ test('combination search shows exact collection matches while faster AI suppleme
     const search = viz.runComboSearch();
     assert.match(local.innerHTML, /Chocolate & Salt/);
     assert.doesNotMatch(local.innerHTML, /Only benzoin/);
-    assert.match(suggestions.innerHTML, /正在搜索/);
-    const content = JSON.stringify({ results: [
-        { name: 'Chocolate & Salt', brand: 'mucha' },
-        { name: 'External match', brand: 'Another brand' }
-    ] });
-    respond(Response.json({ choices: [{ message: { content } }] }));
+    assert.match(suggestions.innerHTML, /正在查询/);
+    respond(Response.json({ results: [
+        { name: 'Chocolate & Salt', brand: 'mucha', url: 'https://example.com/chocolate' },
+        { name: 'Oajan', brand: 'Parfums de Marly', url: 'https://example.com/oajan' },
+        { name: 'No usable source', brand: 'Another brand' }
+    ] }));
     await search;
 
-    assert.match(suggestions.innerHTML, /External match/);
+    assert.match(suggestions.innerHTML, /Oajan/);
+    assert.match(suggestions.innerHTML, /https:\/\/example.com\/oajan/);
+    assert.doesNotMatch(suggestions.innerHTML, /No usable source/);
     assert.doesNotMatch(suggestions.innerHTML, /Chocolate & Salt/);
     assert.match(local.innerHTML, /Chocolate & Salt/);
     assert.equal(viz.comboRequest, null);
@@ -75,37 +77,45 @@ test('combination timeout leaves local matches and allows retrying', async (t) =
     assert.equal(viz.comboRequest, null);
 });
 
-test('the proxy bounds Spark combination requests and returns a clear timeout', async (t) => {
-    const settings = { AI_BASE_URL: 'https://example.com/v1', AI_API_KEY: 'test-key', AI_MODEL: 'spark-x2.6-4b' };
-    for (const [name, value] of Object.entries(settings)) {
-        const original = process.env[name];
-        process.env[name] = value;
-        t.after(() => {
-            if (original === undefined) delete process.env[name];
-            else process.env[name] = original;
-        });
-    }
-
-    const controller = new AbortController();
-    t.mock.method(AbortSignal, 'timeout', ms => {
-        assert.equal(ms, 22000);
-        return controller.signal;
-    });
-    t.mock.method(globalThis, 'fetch', async (url, options) => {
-        assert.equal(url, 'https://example.com/v1/chat/completions');
-        assert.equal(options.signal, controller.signal);
-        const body = JSON.parse(options.body);
-        assert.equal(body.enable_thinking, false);
-        assert.equal(body.max_tokens, 550);
-        controller.abort();
-        throw controller.signal.reason;
-    });
-
+test('verified Oajan notes satisfy the combination without calling a provider', async (t) => {
+    t.mock.method(globalThis, 'fetch', () => assert.fail('Published catalog match should be served directly'));
     const response = {
         status(code) { this.code = code; return this; },
         json(value) { return value; }
     };
-    const body = { noteCombination: true, messages: [{ role: 'user', content: 'Benzoin and labdanum' }] };
-    assert.deepEqual(await handler({ method: 'POST', body }, response), { error: 'Note combination search timed out' });
-    assert.equal(response.code, 504);
+    const body = { noteCombination: true, notes: ['安息香', 'Labdanum'] };
+    const { results } = await handler({ method: 'POST', body }, response);
+    assert.equal(response.code, 200);
+    assert.deepEqual(results, [{
+        name: 'Oajan Eau de Parfum',
+        brand: 'Parfums de Marly',
+        url: 'https://us.parfums-de-marly.com/collections/all-fragrances/products/oajan'
+    }]);
+});
+
+test('directory lookup only returns product pages listing all selected notes', async (t) => {
+    const original = process.env.TAVILY_API_KEY;
+    process.env.TAVILY_API_KEY = 'fixture-key';
+    t.after(() => {
+        if (original === undefined) delete process.env.TAVILY_API_KEY;
+        else process.env.TAVILY_API_KEY = original;
+    });
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        assert.equal(url, 'https://api.tavily.com/search');
+        assert.equal(JSON.parse(options.body).search_depth, 'basic');
+        return Response.json({ results: [
+            {
+                url: 'https://www.fragrantica.com/perfume/Dior/Poison-218.html',
+                raw_content: '# Poison Dior\nTop notes are Plum and Coriander; middle notes are Tuberose and Jasmine; base notes are Vanilla and Sandalwood.'
+            },
+            {
+                url: 'https://www.fragrantica.com/perfume/Dior/Product-100.html',
+                raw_content: '# Product\nTop notes are Plum and Orange; middle notes are Rose; base notes are Vanilla.\n## Reviews\nI smell Tuberose.'
+            }
+        ] });
+    });
+    const response = { status(code) { this.code = code; return this; }, json(value) { return value; } };
+    const body = { noteCombination: true, notes: ['Plum', 'Tuberose'] };
+    const { results } = await handler({ method: 'POST', body }, response);
+    assert.deepEqual(results.map(item => item.name), ['Poison']);
 });

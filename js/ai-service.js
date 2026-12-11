@@ -955,45 +955,27 @@ export async function askScentAdvisor(history, context, lang = 'zh') {
 
 export const MAX_COMBINATION_NOTES = 8;
 
-export async function searchPerfumesByNoteCombination(notes, lang = 'zh', signal) {
+export async function searchPerfumesByNoteCombination(notes, signal) {
     const cleanNotes = [...new Set(notes.filter(note => typeof note === 'string')
         .map(note => localizeScentName(note.trim(), 'zh')).filter(Boolean))];
     if (cleanNotes.length < 2 || cleanNotes.length > MAX_COMBINATION_NOTES) {
         throw new Error('combo-note-count');
     }
-
-    const payload = {
-        noteCombination: true,
-        temperature: 0.4,
-        messages: [{
-            role: 'system',
-            content: lang === 'en'
-                ? 'List up to six real perfumes that feature all requested notes. Skip uncertain and partial matches. Give a brief English reason for each. Return only compact JSON in the form {"results":[{"name":"...","brand":"...","reason":"..."}]}. Return {"results":[]} if unsure.'
-                : '列出最多六款明确包含所选全部香调的真实香水，跳过部分匹配和不确定的产品。每款给出简短的中文理由。仅返回紧凑的 JSON，格式为 {"results":[{"name":"...","brand":"...","reason":"..."}]}。没有把握就返回 {"results":[]}。'
-        }, {
-            role: 'user',
-            content: JSON.stringify({ notes: cleanNotes, english: cleanNotes.map(note => localizeScentName(note, 'en')) })
-        }]
-    };
-
     const response = await fetch('/api/ai', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ noteCombination: true, notes: cleanNotes }),
         signal
     });
 
     if (response.status === 504) throw new Error('combo-timeout');
     if (!response.ok) throw new Error(`ai-http-${response.status}`);
-    const data = await response.json();
-    const parsed = extractJson(data?.choices?.[0]?.message?.content || '');
-    if (!Array.isArray(parsed?.results)) throw new Error('ai-invalid-json');
-    return parsed.results
-        .map(item => ({
-            name: typeof item?.name === 'string' ? item.name.trim() : '',
-            brand: typeof item?.brand === 'string' ? item.brand.trim() : '',
-            reason: typeof item?.reason === 'string' ? item.reason.trim() : ''
-        }))
-        .filter(item => item.name)
-        .slice(0, 6);
+    const { results } = await response.json();
+    if (!Array.isArray(results)) throw new Error('combo-invalid-response');
+    return results.slice(0, 6).flatMap(item => {
+        if (typeof item?.name !== 'string' || typeof item.brand !== 'string' || !URL.canParse(item.url)) return [];
+        const url = new URL(item.url);
+        if (url.protocol !== 'https:' || url.username || url.password) return [];
+        return [{ name: item.name, brand: item.brand, url: url.href }];
+    });
 }
