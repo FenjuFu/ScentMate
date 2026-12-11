@@ -11,7 +11,7 @@ import { allPerfumeNotes, formatManualNotes, parseManualNotes, parseScentNotes, 
 
 const NOTE_LAYERS = ['top', 'middle', 'base'];
 const NOTE_FIELDS = [...NOTE_LAYERS, 'unlayered'];
-const CARD_GENERATION_TIMEOUT_MS = 10000;
+const CARD_GENERATION_TIMEOUT_MS = 55000;
 
 const DEFAULT_PERFUMES = [
     { id: 1, name: "蓦岚 青藤", brand: "", notes: { top: ["苦橙", "罗勒"], middle: ["常春藤"], base: ["小豆蔻", "橡木苔"] } },

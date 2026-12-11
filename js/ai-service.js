@@ -93,22 +93,22 @@ const STYLE_CONSTRAINTS = {
 
 const STYLE_BLOCKLIST = {
     zh: [
-        /气味名片/g,
-        /传递出/g,
-        /高级感/g,
-        /氛围感/g,
-        /温柔治愈/g,
-        /像一位/g,
-        /这组灵魂香调/g,
-        /收藏夹/g
+        /气味名片/,
+        /传递出/,
+        /高级感/,
+        /氛围感/,
+        /温柔治愈/,
+        /像一位/,
+        /这组灵魂香调/,
+        /收藏夹/
     ],
     en: [
-        /scent card/gi,
-        /luxury vibe/gi,
-        /healing/gi,
-        /like a .*person/gi,
-        /this collection conveys/gi,
-        /collection name/gi
+        /scent card/i,
+        /luxury vibe/i,
+        /healing/i,
+        /like a .*person/i,
+        /this collection conveys/i,
+        /collection name/i
     ]
 };
 
@@ -435,10 +435,9 @@ function containsBlockedStyle(text, lang = 'zh') {
     return rules.some((pattern) => pattern.test(String(text || '')));
 }
 
-function sanitizeField(value, fallbackValue, lang = 'zh') {
-    const text = String(value || '').trim();
-    if (!text || containsBlockedStyle(text, lang)) return fallbackValue;
-    return text;
+function sanitizeField(value, lang) {
+    const text = typeof value === 'string' ? value.trim() : '';
+    return containsBlockedStyle(text, lang) ? '' : text;
 }
 
 function getMusicById(id) {
@@ -636,7 +635,8 @@ export async function generateCollectionIdentity(collection, lang = 'zh', { sign
             keywords: piece.keywords
         }));
     const payload = {
-        temperature: 0.9,
+        collectionIdentity: true,
+        temperature: 0.7,
         messages: [
             {
                 role: 'system',
@@ -698,24 +698,26 @@ export async function generateCollectionIdentity(collection, lang = 'zh', { sign
     const data = await response.json();
     const content = data?.choices?.[0]?.message?.content || '';
     const parsed = extractJson(content);
-    if (!parsed) {
-        throw new Error('ai-invalid-json');
-    }
-
+    if (!parsed) throw new Error('ai-invalid-json');
+    const cardTitle = sanitizeField(parsed.cardTitle, lang);
+    const cardQuote = sanitizeField(parsed.cardQuote, lang);
+    const name = sanitizeField(parsed.name, lang);
     const matchedMusic = candidates.some(({ id }) => id === parsed.musicId) && getMusicById(parsed.musicId);
+    if (!cardTitle && !cardQuote && !name && !matchedMusic) throw new Error('ai-empty-identity');
+
     const musicPayload = buildMusicPayload(
         matchedMusic || getMusicById(fallback.musicId),
         topSoulScents,
         impressionKeywords,
         lang,
-        matchedMusic ? sanitizeField(parsed.musicReason, '', lang) : '',
+        matchedMusic ? sanitizeField(parsed.musicReason, lang) : '',
         'ai'
     );
 
     return {
-        name: sanitizeField(parsed.name, fallback.name, lang),
-        cardTitle: sanitizeField(parsed.cardTitle, fallback.cardTitle, lang),
-        cardQuote: sanitizeField(parsed.cardQuote, fallback.cardQuote, lang),
+        name: name || fallback.name,
+        cardTitle: cardTitle || fallback.cardTitle,
+        cardQuote: cardQuote || fallback.cardQuote,
         ...musicPayload,
         source: 'ai'
     };
