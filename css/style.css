@@ -655,14 +655,6 @@ main {
     flex-direction: column;
     align-items: center;
 }
-.hero-badge {
-    font-size: 12px;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    color: var(--brand-orange);
-    margin-bottom: 20px;
-    opacity: 0.8;
-}
 .hero-title {
     font-family: var(--brand-font-serif);
     font-size: 52px;
@@ -2266,7 +2258,8 @@ main {
     #view-card { flex-direction: column; }
     .card-sidebar { width: auto; max-height: 50%; box-sizing: border-box; flex: none; border-right: none; border-bottom: 1px solid #eee; }
     #view-collection { padding: 20px; }
-    .collection-search { width: 140px; }
+    .collection-controls { max-width: 100%; }
+    .collection-search { width: 140px; min-width: 0; }
     .collection-search:focus { width: 160px; }
     .modal-content { width: 95% !important; padding: 20px; }
     #add-modal .perfume-modal-content { padding: 0; }
