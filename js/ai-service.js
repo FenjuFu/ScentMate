@@ -386,16 +386,9 @@ const MUSIC_SUBTYPE_SIGNALS = {
     }
 };
 
-function compactList(items = [], limit = 12) {
-    return Array.from(new Set(items)).slice(0, limit);
-}
-
 function collectNotes(collection) {
-    const notes = [];
-    (collection?.perfumes || []).forEach((perfume) => {
-        notes.push(...allPerfumeNotes(perfume.notes));
-    });
-    return compactList(notes, 18);
+    const perfumes = collection?.perfumes || [];
+    return [...new Set(perfumes.flatMap(perfume => allPerfumeNotes(perfume.notes)))];
 }
 
 function getNoteProfile(note) {
@@ -516,15 +509,13 @@ function deriveMusicSubtypeSignals(topSoulScents, impressionKeywords, collection
     return weightedSignals.sort((a, b) => b.weight - a.weight);
 }
 
-function rankMusicCandidates(topSoulScents, impressionKeywords, excludeIds = [], collectionNotes = []) {
+function rankMusicCandidates(topSoulScents, impressionKeywords, collectionNotes) {
     const profileWeights = topSoulScents.map((item, index) => ({
         profile: item.profile,
         weight: Math.max(1, 4 - index)
     }));
     const subtypeSignals = deriveMusicSubtypeSignals(topSoulScents, impressionKeywords, collectionNotes);
-    const excluded = new Set((excludeIds || []).filter(Boolean));
     return CLASSICAL_MUSIC_LIBRARY
-        .filter((piece) => !excluded.has(piece.id))
         .map((piece) => {
             let score = 0;
             profileWeights.forEach(({ profile, weight }) => {
@@ -543,16 +534,6 @@ function rankMusicCandidates(topSoulScents, impressionKeywords, excludeIds = [],
             return { piece, score };
         })
         .sort((a, b) => b.score - a.score);
-}
-
-function chooseMusicFallback(topSoulScents, impressionKeywords, lang = 'zh', options = {}) {
-    const ranked = rankMusicCandidates(
-        topSoulScents,
-        impressionKeywords,
-        options.excludeIds || [],
-        options.collectionNotes || []
-    );
-    return ranked[0]?.piece || CLASSICAL_MUSIC_LIBRARY[0];
 }
 
 function buildMusicPayload(piece, topSoulScents, impressionKeywords, lang = 'zh', reasonOverride = '', source = 'fallback') {
@@ -622,7 +603,7 @@ export function buildFallbackIdentity(collection, lang = 'zh') {
     const topSoulScents = computeTopSoulScents(collection);
     const impressionKeywords = buildImpressionKeywords(topSoulScents, lang);
     const reviewFallback = buildReviewFallback(topSoulScents, impressionKeywords, lang);
-    const musicFallback = chooseMusicFallback(topSoulScents, impressionKeywords, lang, { collectionNotes: notes });
+    const [{ piece: musicFallback }] = rankMusicCandidates(topSoulScents, impressionKeywords, notes);
 
     return {
         name: reviewFallback.name,
@@ -633,13 +614,25 @@ export function buildFallbackIdentity(collection, lang = 'zh') {
     };
 }
 
-export async function generateCollectionIdentity(collection, lang = 'zh') {
+export async function generateCollectionIdentity(collection, lang = 'zh', { signal } = {}) {
     const fallback = buildFallbackIdentity(collection, lang);
-    const perfumeNames = (collection?.perfumes || []).map(item => item.name).slice(0, 12);
+    const perfumes = collection?.perfumes || [];
+    const perfumeNames = perfumes.slice(-12).map(item => item.name);
+    const recentFragrance = perfumes.at(-1);
     const notes = collectNotes(collection);
     const topSoulScents = computeTopSoulScents(collection);
     const impressionKeywords = buildImpressionKeywords(topSoulScents, lang);
     const styleGuide = STYLE_CONSTRAINTS[lang] || STYLE_CONSTRAINTS.zh;
+    const candidates = rankMusicCandidates(topSoulScents, impressionKeywords, notes)
+        .slice(0, 8)
+        .map(({ piece }) => ({
+            id: piece.id,
+            title: piece.title,
+            composer: piece.composer,
+            subtypes: piece.subtypes || [],
+            profiles: piece.profiles,
+            keywords: piece.keywords
+        }));
     const payload = {
         temperature: 0.9,
         messages: [
@@ -655,7 +648,8 @@ export async function generateCollectionIdentity(collection, lang = 'zh') {
                     lang,
                     currentName: collection?.name || '',
                     perfumeNames,
-                    keyNotes: notes,
+                    keyNotes: notes.slice(0, 18),
+                    latestFragranceNotes: allPerfumeNotes(recentFragrance?.notes).slice(0, 18),
                     topSoulScents: topSoulScents.map((item) => ({
                         note: item.note,
                         displayName: lang === 'en' ? (SCENT_TRANSLATIONS[item.note] || item.note) : item.note,
@@ -663,18 +657,9 @@ export async function generateCollectionIdentity(collection, lang = 'zh') {
                         profile: item.profile
                     })),
                     impressionKeywords,
-                    musicCatalog: CLASSICAL_MUSIC_LIBRARY.map((item) => ({
-                        id: item.id,
-                        title: item.title,
-                        composer: item.composer,
-                        provider: item.provider,
-                        linkType: item.linkType,
-                        subtypes: item.subtypes || [],
-                        profiles: item.profiles,
-                        keywords: item.keywords
-                    })),
+                    musicCatalog: candidates,
                     styleGuide,
-                    perfumeCount: perfumeNames.length,
+                    perfumeCount: perfumes.length,
                     constraints: lang === 'en'
                         ? {
                             name: '2-4 words, elegant and memorable, more like an editorial title than a product name',
@@ -697,6 +682,7 @@ export async function generateCollectionIdentity(collection, lang = 'zh') {
 
     const response = await fetch('/api/ai', {
         method: 'POST',
+        signal,
         headers: {
             'Content-Type': 'application/json'
         },
@@ -714,15 +700,13 @@ export async function generateCollectionIdentity(collection, lang = 'zh') {
         throw new Error('ai-invalid-json');
     }
 
-    const chosenMusic = getMusicById(String(parsed.musicId || ''))
-        || getMusicById(fallback.musicId)
-        || chooseMusicFallback(topSoulScents, impressionKeywords, lang, { collectionNotes: notes });
+    const matchedMusic = candidates.some(({ id }) => id === parsed.musicId) && getMusicById(parsed.musicId);
     const musicPayload = buildMusicPayload(
-        chosenMusic,
+        matchedMusic || getMusicById(fallback.musicId),
         topSoulScents,
         impressionKeywords,
         lang,
-        sanitizeField(parsed.musicReason, fallback.musicReason, lang),
+        matchedMusic ? sanitizeField(parsed.musicReason, '', lang) : '',
         'ai'
     );
 
@@ -735,100 +719,14 @@ export async function generateCollectionIdentity(collection, lang = 'zh') {
     };
 }
 
-export async function generateCollectionMusicPairing(collection, currentMusicId = '', lang = 'zh') {
+export function chooseAnotherCollectionTrack(collection, lang = 'zh') {
     const notes = collectNotes(collection);
     const topSoulScents = computeTopSoulScents(collection);
     const impressionKeywords = buildImpressionKeywords(topSoulScents, lang);
-    const fallbackPiece = chooseMusicFallback(topSoulScents, impressionKeywords, lang, {
-        excludeIds: [currentMusicId],
-        collectionNotes: notes
-    });
-    const fallback = buildMusicPayload(fallbackPiece, topSoulScents, impressionKeywords, lang, '', 'fallback');
-    const candidates = rankMusicCandidates(topSoulScents, impressionKeywords, [currentMusicId], notes)
-        .slice(0, 6)
-        .map(({ piece }) => ({
-            id: piece.id,
-            title: piece.title,
-            composer: piece.composer,
-            provider: piece.provider,
-            linkType: piece.linkType,
-            subtypes: piece.subtypes || [],
-            profiles: piece.profiles,
-            keywords: piece.keywords
-        }));
-
-    if (candidates.length === 0) {
-        return fallback;
-    }
-
-    try {
-        const payload = {
-            temperature: 0.75,
-            messages: [
-                {
-                    role: 'system',
-                    content: lang === 'en'
-                        ? 'You are a perfume editor selecting a classical music pairing. Choose one work from the provided candidate list that best matches the mood of the scent card. Return JSON only with keys: musicId, musicReason.'
-                        : '你是香水编辑，正在为一张气味名片挑选更贴切的古典音乐。请只从提供的候选作品里选一首，返回 JSON，包含 musicId 和 musicReason 两个字段。'
-                },
-                {
-                    role: 'user',
-                    content: JSON.stringify({
-                        lang,
-                        currentMusicId,
-                        topSoulScents: topSoulScents.map((item) => ({
-                            note: item.note,
-                            displayName: lang === 'en' ? (SCENT_TRANSLATIONS[item.note] || item.note) : item.note,
-                            count: item.count,
-                            profile: item.profile
-                        })),
-                        impressionKeywords,
-                        candidates,
-                        constraints: lang === 'en'
-                            ? {
-                                musicId: 'must be one id from candidates',
-                                musicReason: '1 sentence, explain why this piece matches the scent better than the current one'
-                            }
-                            : {
-                                musicId: '必须是 candidates 里的某个 id',
-                                musicReason: '1 句话，解释这首曲子为什么更贴这张气味名片'
-                            }
-                    })
-                }
-            ]
-        };
-
-        const response = await fetch('/api/ai', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(payload)
-        });
-
-        if (!response.ok) {
-            return fallback;
-        }
-
-        const data = await response.json();
-        const content = data?.choices?.[0]?.message?.content || '';
-        const parsed = extractJson(content);
-        if (!parsed) {
-            return fallback;
-        }
-
-        const chosenMusic = getMusicById(String(parsed.musicId || '')) || fallbackPiece;
-        return buildMusicPayload(
-            chosenMusic,
-            topSoulScents,
-            impressionKeywords,
-            lang,
-            sanitizeField(parsed.musicReason, fallback.musicReason, lang),
-            'ai'
-        );
-    } catch (error) {
-        return fallback;
-    }
+    const ranked = rankMusicCandidates(topSoulScents, impressionKeywords, notes);
+    const currentMusicId = collection.musicId || ranked[0]?.piece.id;
+    const nextPiece = ranked.find(({ piece }) => piece.id !== currentMusicId)?.piece || ranked[0].piece;
+    return buildMusicPayload(nextPiece, topSoulScents, impressionKeywords, lang);
 }
 
 export async function lookupPerfumeNotes(name, brand, lang = 'zh') {

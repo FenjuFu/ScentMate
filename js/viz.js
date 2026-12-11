@@ -250,10 +250,10 @@ export class ScentVisualization {
             <li><span data-i18n="card.scents">${t.scents}</span> <span class="stat-val">${data.nodes.length} ${t.types}</span></li>
         `;
 
-        this.generatePoeticContent(topScents);
+        this.generatePoeticContent(topScents.length > 0);
     }
 
-    generatePoeticContent(topScents) {
+    generatePoeticContent(hasNotes) {
         const lang = this.app.state.currentLang;
         const t = this.app.getTranslation().card;
         const currentCard = this.app.getCurrentCardCollectionMeta();
@@ -270,7 +270,7 @@ export class ScentVisualization {
             perfumes: activePerfumes
         }, lang);
         
-        if (topScents.length === 0) {
+        if (!hasNotes) {
             const emptyTitle = customTitle || (collectionName
                 ? (ownerName ? `${ownerName} · ${collectionName}` : collectionName)
                 : (ownerName ? `${ownerName} · ${t.explorer}` : t.explorer));
