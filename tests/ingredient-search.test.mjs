@@ -206,7 +206,7 @@ const fragrantica = {
 const parfumo = {
     url: 'https://www.parfumo.com/Perfumes/Guerlain/Shalimar',
     title: 'Shalimar by Guerlain (Eau de Parfum) » Reviews & Perfume Facts',
-    raw_content: '## Fragrance Notes\n![Top Notes](https://media.parfumo.com/top.svg) Top Notes\n[![Bergamot](https://media.parfumo.com/bergamot.png)](https://media.parfumo.com/bergamot.png)Bergamot\nHeart Notes\n- Iris\n- Rose\nBase Notes\n- Vanilla\n- Tonka bean\n\n## Reviews\nTop Notes\n- Lemon'
+    raw_content: '## Fragrance Notes\n![Top Notes](https://media.parfumo.com/top.svg) Top Notes\n[![Bergamot](https://media.parfumo.com/notes_png/bergamot.png)](https://media.parfumo.com/notes_png/bergamot.png)Bergamot\nHeart Notes\n- Iris\n- Rose\nBase Notes\n- Vanilla\n- Tonka bean\n\n## Reviews\nTop Notes\n- Lemon'
 };
 const nosetime = {
     url: 'https://www.nosetime.com/xiangshui/123456-shalimar-edp.html',
@@ -228,6 +228,37 @@ test('community suggestions require agreement on each note in the same layer and
         note: 'Lemon',
         sources: [{ directory: 'fragrantica.com', url: fragrantica.url }, { directory: 'nosetime.com', url: nosetime.url }]
     });
+});
+
+test('linked Fragrantica note labels corroborate inline Parfumo note images', () => {
+    const lookup = { name: 'Libre EDT', brand: 'Yves Saint Laurent' };
+    const linked = {
+        title: 'Libre Eau de Toilette Yves Saint Laurent perfume - a fragrance for women 2021',
+        url: 'https://www.fragrantica.com/perfume/Yves-Saint-Laurent/Libre-Eau-de-Toilette-65936.html',
+        raw_content: [
+            '#### Top Notes', '', '[Bergamot](https://www.fragrantica.com/notes/Bergamot-75.html)',
+            '', '![Bergamot](https://fimgs.net/mdimg/sastojci/t.75.jpg)',
+            '#### Middle Notes', '', '[Jasmine Tea](https://www.fragrantica.com/notes/Jasmine-Tea-285.html)',
+            '#### Base Notes', '', '[Musk](https://www.fragrantica.com/notes/Musk-4.html)'
+        ].join('\n')
+    };
+    const images = {
+        title: 'Libre by Yves Saint Laurent (Eau de Toilette) » Reviews',
+        url: 'https://www.parfumo.com/Perfumes/Yves_Saint_Laurent/libre-eau-de-toilette',
+        raw_content: [
+            '## Fragrance Pyramid', '![Top Notes](https://www.parfumo.com/assets/images/pyramid_top.svg) Top Notes',
+            '![Bergamot](https://media.parfumo.com/notes_png/b.png?width=44)Bergamot',
+            '![Heart Notes](https://www.parfumo.com/assets/images/pyramid_heart.svg) Heart Notes',
+            '![Jasmine tea](https://media.parfumo.com/notes_png/j.png?width=44)Jasmine tea',
+            '![Base Notes](https://www.parfumo.com/assets/images/pyramid_base.svg) Base Notes',
+            '![Musk](https://media.parfumo.com/notes_png/m.png?width=44)Musk'
+        ].join('\n')
+    };
+    const consensus = communityConsensus(lookup, [linked, images]);
+    assert.equal(consensus.edition, 'Eau de Toilette');
+    assert.deepEqual(Object.values(consensus.notes).map(group => group.map(note => note.note)),
+        [['Bergamot'], ['Jasmine Tea'], ['Musk']]);
+    assert.equal(consensus.notes.top[0].sources.length, 2);
 });
 
 test('repeated pages, other editions, unordered lists and review pages cannot corroborate notes', () => {
@@ -266,11 +297,11 @@ test('official evidence takes priority and community search uses at most one ext
         assert.equal(request.search_depth, 'basic');
         assert.equal(request.auto_parameters, false);
         calls.push(request.include_domains);
-        return Response.json({ results: request.include_domains.length === 3 ? [parfumo] : [fragrantica] });
+        return Response.json({ results: request.max_results === 14 ? [parfumo] : [fragrantica] });
     });
     let data = await lookupIngredient({ name: 'Shalimar EDP', brand }, { tavilyKey: 'test', spark });
     assert.equal(calls.length, 2);
-    assert.deepEqual(calls[1], ['nosetime.com', 'fragrantica.com', 'parfumo.com']);
+    assert.deepEqual(calls[1], ['nosetime.com', 'parfumo.com']);
     assert.deepEqual(data.community.notes.top.map(x => x.note), ['Bergamot']);
     assert.deepEqual(unpack(data).top, []);
     assert.deepEqual(data.citations, []);
