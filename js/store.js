@@ -1,4 +1,5 @@
 import { db, isFirebaseConfigured } from './firebase-config.js';
+import { allPerfumeNotes } from './note-input.js';
 import { collection, doc, getDoc, getDocs, query, setDoc, runTransaction, where, addDoc, updateDoc, deleteDoc, serverTimestamp, arrayUnion, increment, orderBy, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-lite.js";
 
 const LS_KEY = 'scent_collections';
@@ -112,7 +113,8 @@ function publicCardPerfume(perfume) {
         notes: {
             top: noteNames(notes.top),
             middle: noteNames(notes.middle),
-            base: noteNames(notes.base)
+            base: noteNames(notes.base),
+            unlayered: noteNames(notes.unlayered)
         }
     };
 }
@@ -122,11 +124,7 @@ function buildScentNetwork(perfumes = []) {
     const linkCounts = Object.create(null);
 
     perfumes.forEach((perfume) => {
-        const uniqueNotes = [...new Set([
-            ...(perfume.notes?.top || []),
-            ...(perfume.notes?.middle || []),
-            ...(perfume.notes?.base || [])
-        ])];
+        const uniqueNotes = [...new Set(allPerfumeNotes(perfume.notes))];
 
         uniqueNotes.forEach(note => {
             nodeCounts[note] = (nodeCounts[note] || 0) + 1;

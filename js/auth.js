@@ -1,5 +1,6 @@
 import { auth, isFirebaseConfigured, AUTH_PROXY_HOST, TOKEN_PROXY_HOST } from './firebase-config.js';
 import { beginButtonFeedback } from './ui-feedback.js';
+import { allPerfumeNotes } from './note-input.js';
 import {
     createUserWithEmailAndPassword,
     signInWithEmailAndPassword,
@@ -811,9 +812,7 @@ export class AuthSystem {
         const allPerfumes = this.app.getAllOwnedPerfumes();
         const uniqueNotes = new Set();
         allPerfumes.forEach(perfume => {
-            perfume.notes.top.forEach(note => uniqueNotes.add(note));
-            perfume.notes.middle.forEach(note => uniqueNotes.add(note));
-            perfume.notes.base.forEach(note => uniqueNotes.add(note));
+            allPerfumeNotes(perfume.notes).forEach(note => uniqueNotes.add(note));
         });
 
         const presetCards = this.getProfilePresets().map((preset) => `

@@ -361,3 +361,46 @@ test('Libre Eau de Toilette with YSL shows a single-source suggestion when a sec
         }
     });
 });
+
+const cherguiReview = {
+    title: 'Fragrance Review: Serge Lutens, Chergui (2005) ~ Fragrance Reviews',
+    url: 'https://www.fragrantica.com/news/Fragrance-Review-Serge-Lutens-Chergui-2005-10446.html',
+    raw_content: [
+        'Summary: A review of Chergui.',
+        '**FRAGRANCE:** [Chergui](https://www.fragrantica.com/perfume/Serge-Lutens/Chergui-2762.html)',
+        '**BRAND:** Serge Lutens',
+        '**FRAGRANCE STRENGTH:** Eau de Parfum',
+        '**NOTES:** Tobacco leaf, honey, iris, sandalwood, amber, musk, incense, rose and hay.',
+        "**DESIGNER'S DESCRIPTION:** A fire fanned by the wind."
+    ].join('\n\n')
+};
+
+test('a named and concentration-matched Chergui profile returns the complete sourced list without levels', async (t) => {
+    const calls = [];
+    t.mock.method(globalThis, 'fetch', async (target, options) => {
+        if (target === '/api/ai') {
+            return Response.json(await lookupIngredient(JSON.parse(options.body), { tavilyKey: 'test' }));
+        }
+        assert.equal(String(target), 'https://api.tavily.com/search');
+        const request = JSON.parse(options.body);
+        calls.push(request.search_depth);
+        return Response.json({ results: request.max_results === 14 ? [] : [cherguiReview] });
+    });
+    const result = await lookupPerfumeNotes('chergui', 'Serge Lutens');
+    assert.deepEqual(calls, ['basic', 'basic']);
+    assert.equal(result.community.edition, 'Eau de Parfum');
+    assert.deepEqual(result.community.notes.top, []);
+    assert.deepEqual(result.community.notes.middle, []);
+    assert.deepEqual(result.community.notes.base, []);
+    assert.deepEqual(result.community.notes.published, ['烟叶', '蜂蜜', '鸢尾', '檀香', '琥珀', '麝香', '焚香', '玫瑰', '干草']
+        .map(note => ({ note, sources: [cherguiReview.url] })));
+});
+
+test('an editorial profile cannot fill notes for a different identity or from general prose', () => {
+    const lookup = { name: 'Chergui EDP', brand: 'Serge Lutens' };
+    for (const wrongSource of [
+        { ...cherguiReview, raw_content: cherguiReview.raw_content.replace('Eau de Parfum', 'Eau de Toilette') },
+        { ...cherguiReview, raw_content: cherguiReview.raw_content.replace('**BRAND:** Serge Lutens', '**BRAND:** Another Brand') },
+        { ...cherguiReview, raw_content: 'I smell honey, iris and sandalwood in Chergui by Serge Lutens.' }
+    ]) assert.equal(communitySuggestions(lookup, [wrongSource]), undefined);
+});

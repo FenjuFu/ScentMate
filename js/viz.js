@@ -1,5 +1,6 @@
 import { localizeCollectionName, localizeScentName, DB, PROFILE_COLORS } from './data.js';
 import { buildFallbackIdentity, searchPerfumesByNoteCombination } from './ai-service.js';
+import { allPerfumeNotes } from './note-input.js';
 
 export class ScentVisualization {
     constructor(app) {
@@ -447,7 +448,7 @@ export class ScentVisualization {
         const perfumes = this.app.getActiveCardPerfumes();
         const matches = [];
         for (const p of perfumes) {
-            const all = new Set([...p.notes.top, ...p.notes.middle, ...p.notes.base]);
+            const all = new Set(allPerfumeNotes(p.notes));
             if (all.has(noteA) && all.has(noteB)) matches.push(p.name);
             if (matches.length >= 6) break;
         }

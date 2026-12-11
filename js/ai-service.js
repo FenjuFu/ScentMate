@@ -1,4 +1,5 @@
 import { DB, SCENT_TRANSLATIONS, ALL_INGREDIENTS } from './data.js';
+import { allPerfumeNotes } from './note-input.js';
 
 const PROFILE_FEELINGS = {
     zh: {
@@ -392,9 +393,7 @@ function compactList(items = [], limit = 12) {
 function collectNotes(collection) {
     const notes = [];
     (collection?.perfumes || []).forEach((perfume) => {
-        notes.push(...(perfume.notes?.top || []));
-        notes.push(...(perfume.notes?.middle || []));
-        notes.push(...(perfume.notes?.base || []));
+        notes.push(...allPerfumeNotes(perfume.notes));
     });
     return compactList(notes, 18);
 }
@@ -407,11 +406,7 @@ function getNoteProfile(note) {
 function computeTopSoulScents(collection) {
     const counts = {};
     (collection?.perfumes || []).forEach((perfume) => {
-        const uniqueNotes = [...new Set([
-            ...(perfume.notes?.top || []),
-            ...(perfume.notes?.middle || []),
-            ...(perfume.notes?.base || [])
-        ])];
+        const uniqueNotes = new Set(allPerfumeNotes(perfume.notes));
         uniqueNotes.forEach((note) => {
             counts[note] = (counts[note] || 0) + 1;
         });
@@ -924,9 +919,9 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
     let community;
     if (typeof data.community?.edition === 'string' &&
         /^(?:Eau de (?:Parfum|Toilette|Cologne)|Extrait de Parfum)$/.test(data.community.edition)) {
-        const notes = Object.fromEntries(['top', 'middle', 'base'].map(layer => {
+        const notes = Object.fromEntries(['top', 'middle', 'base', 'published'].map(layer => {
             const entries = data.community.notes?.[layer];
-            const group = Array.isArray(entries) ? entries.slice(0, 8).flatMap(entry => {
+            const group = Array.isArray(entries) ? entries.slice(0, layer === 'published' ? 16 : 8).flatMap(entry => {
                 const [note] = normalize([entry?.note]);
                 const sources = new Map();
                 for (const source of Array.isArray(entry?.sources) ? entry.sources : []) {
@@ -936,11 +931,12 @@ export async function lookupPerfumeNotes(name, brand, lang = 'zh') {
                     const directory = url.hostname.replace(/^www\./, '');
                     if (['nosetime.com', 'fragrantica.com', 'parfumo.com'].includes(directory)) sources.set(directory, url.href);
                 }
-                const minimumSources = confidence === 'low' ? 1 : 2;
+                const minimumSources = layer === 'published' || confidence === 'low' ? 1 : 2;
                 return note && sources.size >= minimumSources ? [{ note, sources: [...sources.values()] }] : [];
             }) : [];
             return [layer, group];
         }));
+        if (!notes.published.length) delete notes.published;
         if (Object.values(notes).some(group => group.length)) community = { edition: data.community.edition, notes };
     }
 
