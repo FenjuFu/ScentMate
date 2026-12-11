@@ -1524,7 +1524,7 @@ class ScentMateApp {
             const result = await lookupPerfumeNotes(name, brand, this.state.currentLang);
             if (!active()) return;
             const total = result.top.length + result.middle.length + result.base.length;
-            if (total === 0 && !result.published.length && !(result.summary && result.citations.length)) {
+            if (total === 0 && !result.published.length && !result.references.length && !(result.summary && result.citations.length)) {
                 this.showToast(t.ai_lookup_no_match, 'info');
                 buttonFeedback.error(this.state.currentLang === 'en' ? 'No result' : '未识别');
                 return;
@@ -1569,6 +1569,7 @@ class ScentMateApp {
         const summaryPieces = [];
         if (headline) summaryPieces.push(headline);
         if (result.summary) summaryPieces.push(result.summary);
+        if (!result.citations.length && result.references.length) summaryPieces.push(t.ai_preview_references_only);
         summaryEl.textContent = summaryPieces.join(isEn ? ' — ' : ' — ') || (isEn ? '(no summary)' : '（无说明）');
 
         const renderLayer = (labelKey, list) => {
@@ -1582,23 +1583,22 @@ class ScentMateApp {
             ? renderLayer('top_notes', result.top) + renderLayer('middle_notes', result.middle) + renderLayer('base_notes', result.base)
             : '';
 
-        const citationsEl = document.getElementById('ai-preview-citations');
-        const cites = Array.isArray(result.citations) ? result.citations : [];
-        if (cites.length) {
-            const links = cites.map(url => {
+        const renderLinks = (elementId, title, sources) => {
+            const container = document.getElementById(elementId);
+            const links = sources.map(({ url, category }) => {
                 try {
                     const u = new URL(url);
-                    return `<a href="${this.escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${this.escapeHtml(u.hostname.replace(/^www\./, ''))}</a>`;
+                    const label = [t.ai_reference_types[category], u.hostname.replace(/^www\./, '')].filter(Boolean).join(' · ');
+                    return `<a href="${this.escapeHtml(url)}" target="_blank" rel="noreferrer noopener">${this.escapeHtml(label)}</a>`;
                 } catch {
                     return '';
                 }
             }).filter(Boolean).join('');
-            citationsEl.innerHTML = `<span class="ai-preview-citations-title">${this.escapeHtml(t.ai_preview_citations || 'Sources:')}</span>${links}`;
-            citationsEl.hidden = false;
-        } else {
-            citationsEl.innerHTML = '';
-            citationsEl.hidden = true;
-        }
+            container.innerHTML = links ? `<span class="ai-preview-citations-title">${this.escapeHtml(title)}</span>${links}` : '';
+            container.hidden = !links;
+        };
+        renderLinks('ai-preview-citations', t.ai_preview_citations, result.citations.map(url => ({ url })));
+        renderLinks('ai-preview-references', t.ai_preview_references, result.references);
 
         modal.classList.add('active');
         this.bindAiPreviewOnce();

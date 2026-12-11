@@ -96,3 +96,103 @@ test('a different edition or unsupported source cannot populate the form', async
     assert.equal(pageReads, 1);
     assert.equal(unpack(edt).confidence, 'low');
 });
+
+test('storefront lookup reads the selected product’s notes live and preserves concentration', async (t) => {
+    const origin = 'https://eu.smnovella.com';
+    const handle = '/products/edctab';
+    const top = ['Bergamot', 'Tuscan Tobacco Leaves'];
+    const middle = ['Leather', 'Amber', 'Birchwood'];
+    const base = ['Cedarwood', 'Guaiacum', 'Sandalwood', 'Musk', 'Vanilla'];
+    const content = {
+        id: 1234, url: handle,
+        metafields: { custom: { new_notes_top: top, new_notes_middle: middle, new_notes_base: base } }
+    };
+    t.mock.method(globalThis, 'fetch', async target => {
+        const url = new URL(target);
+        if (url.hostname === 'us.smnovella.com') return new Response(null, { status: 429 });
+        assert.equal(url.origin, origin);
+        if (url.pathname === '/search/suggest.json') {
+            assert.equal(url.searchParams.get('q'), 'Tabacco Toscano');
+            return Response.json({ resources: { results: { products: [
+                { id: 1925, title: 'Tabacco Toscano Diffuser', type: 'Home Care', url: '/products/diffuser' },
+                { id: 1234, title: 'Tabacco Toscano', type: 'Fragrances', url: handle + '?_pos=2' }
+            ] } } });
+        }
+        assert.equal(url.pathname, handle);
+        assert.equal(url.search, '');
+        return page('Tabacco Toscano: Eau de Cologne - Santa Maria Novella',
+            `<script type="application/json" id="stape-product-data">${JSON.stringify(content)}</script>`);
+    });
+    const verified = await lookupIngredient({ name: 'Tabacco Toscano EDC', brand: 'SMN' }, {});
+    assert.deepEqual(unpack(verified), {
+        confidence: 'high', top, middle, base, published: [], brand_canonical: 'Santa Maria Novella',
+        name_canonical: 'Tabacco Toscano Eau de Cologne'
+    });
+    assert.deepEqual(verified.citations, [origin + handle]);
+    const different = await lookupIngredient({ name: 'Tabacco Toscano EDP', brand: 'SMN' }, {});
+    assert.equal(unpack(different).confidence, 'low');
+    assert.deepEqual(different.citations, []);
+});
+
+test('Tavily searches external sources while keeping retailer and media links separate from official notes', async (t) => {
+    const official = 'https://www.guerlain.com/example-product';
+    const editorial = 'https://cafleurebon.com/shalimar/';
+    const retailer = 'https://www.harrods.com/shalimar/';
+    t.mock.method(globalThis, 'fetch', async (target, options) => {
+        const url = String(target);
+        if (url === official) return new Response(null, { status: 403 });
+        assert.equal(url, 'https://api.tavily.com/search');
+        const request = JSON.parse(options.body);
+        assert.equal(request.include_raw_content, 'markdown');
+        assert.ok(request.include_domains.includes('www.guerlain.com'));
+        assert.ok(request.include_domains.includes('cafleurebon.com'));
+        return Response.json({ results: [
+            { url: official, title: 'Shalimar Eau de Parfum | Guerlain', raw_content: '## Top notes\n\n- Bergamot\n\n## Heart notes\n- Iris\n' },
+            { url: editorial, title: 'Guerlain Shalimar review', raw_content: 'Base notes\n- Chocolate\n' },
+            { url: retailer, title: 'Guerlain Shalimar Eau de Parfum 100ml' },
+            { url: 'https://fake.example/', title: 'Guerlain Shalimar', raw_content: 'Base notes\n- Musk\n' }
+        ] });
+    });
+    const data = await lookupIngredient({ name: 'Shalimar', brand: 'Guerlain' }, { tavilyKey: 'test' });
+    assert.deepEqual(data.citations, [official]);
+    assert.deepEqual(data.references, [{ url: editorial, category: 'editorial' }, { url: retailer, category: 'retailer' }]);
+    assert.deepEqual(unpack(data).top, ['Bergamot']);
+    assert.deepEqual(unpack(data).middle, ['Iris']);
+    assert.deepEqual(unpack(data).base, []);
+});
+
+test('the current product sitemap recovers from a rate-limited storefront', async (t) => {
+    const origin = 'https://www.dsanddurga.com';
+    const endpoint = origin + '/sitemap_products_1.xml';
+    const productURL = origin + '/products/debaser';
+    const reads = [];
+    t.mock.method(globalThis, 'fetch', async target => {
+        const url = String(target);
+        if (url.startsWith(origin + '/search/suggest.json?')) return new Response(null, { status: 429 });
+        if (url === origin + '/sitemap.xml') return new Response(`<sitemap><loc>${endpoint}</loc></sitemap>`);
+        if (url === endpoint) return new Response(
+            `<url><loc>${productURL}-perfume-oil</loc><image:title>Debaser</image:title></url>
+             <url><loc>${productURL}</loc><image:title>Debaser</image:title></url>`
+        );
+        reads.push(url);
+        if (url === productURL + '-perfume-oil') return page('Debaser | Perfume Oil', '<h3>Top Notes</h3><ul><li>Orange</li></ul>');
+        assert.equal(url, productURL);
+        return page('Debaser | Eau de Parfum', '<h3>Top Notes</h3><ul><li>Bergamot</li></ul>');
+    });
+    const data = await lookupIngredient({ name: 'Debaser', brand: 'DS & Durga' }, {});
+    assert.deepEqual(reads, [productURL + '-perfume-oil', productURL]);
+    assert.deepEqual(data.citations, [productURL]);
+    assert.deepEqual(unpack(data).top, ['Bergamot']);
+});
+
+test('secondary links can be shown without turning their review notes into editable layers', async (t) => {
+    const url = 'https://www.fragrantica.com/perfume/test';
+    t.mock.method(globalThis, 'fetch', async target => {
+        assert.equal(String(target), 'https://api.tavily.com/search');
+        return Response.json({ results: [{ url, title: 'Guerlain Shalimar', raw_content: 'Top notes\n- Bergamot\n' }] });
+    });
+    const data = await lookupIngredient({ name: 'Shalimar', brand: 'Guerlain' }, { tavilyKey: 'test' });
+    assert.deepEqual(unpack(data).top, []);
+    assert.deepEqual(data.citations, []);
+    assert.deepEqual(data.references, [{ url, category: 'directory' }]);
+});
