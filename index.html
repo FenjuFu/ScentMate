@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>气味相投 - ScentMate</title>
+    <meta name="description" content="ScentMate 是你的香水与香氛日记。收藏香水、香薰蜡烛和扩香，记录香调，生成专属气味名片和星云。">
     <link rel="stylesheet" href="css/style.css">
     <script src="js/vendor/d3-7.8.5.min.js"></script>
 </head>
@@ -27,11 +28,10 @@
     <section id="view-home" class="view-section active">
         <div class="hero-orbs" id="hero-orbs"></div>
         <div class="hero-content">
-            <div class="hero-badge">✦ Olfactory Journal</div>
-            <h1 class="hero-title" data-i18n="home.title">记录你的嗅觉记忆</h1>
+            <h1 class="hero-title" data-i18n="home.title">你的香水与香氛日记</h1>
             <div class="hero-subtitle" data-i18n="home.subtitle">
-                每一瓶香水都是一段故事。<br>
-                记录你收藏的香水前中后调，生成你的专属气味星云。
+                从香水到香薰蜡烛、扩香，收藏你喜欢的气味。<br>
+                记录香调，生成专属气味名片和星云。
             </div>
             <div class="hero-actions">
                 <button class="btn-primary" id="btn-manage-collection" data-i18n="home.cta">管理我的收藏</button>
@@ -45,10 +45,10 @@
     <section id="view-collection" class="view-section">
         <div class="collection-orbs" id="collection-orbs"></div>
         <div class="collection-header">
-            <h2 id="collection-title" style="font-family: var(--brand-font-serif); margin:0;" data-i18n="collection.title">我的香水橱</h2>
+            <h2 id="collection-title" style="font-family: var(--brand-font-serif); margin:0;" data-i18n="collection.title">我的气味收藏</h2>
             <div class="collection-controls">
-                <input type="search" id="collection-search" name="perfume-search" class="collection-search" placeholder="搜索香水..." data-i18n-placeholder="collection.search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly>
-                <button class="btn-primary" id="btn-add-perfume" style="font-size: 14px; padding: 10px 25px;" data-i18n="collection.add">+ 添加香水</button>
+                <input type="search" id="collection-search" name="perfume-search" class="collection-search" placeholder="搜索香水或香氛…" data-i18n-placeholder="collection.search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" readonly>
+                <button class="btn-primary" id="btn-add-perfume" style="font-size: 14px; padding: 10px 25px;" data-i18n="collection.add">+ 添加香水或香氛</button>
             </div>
         </div>
         <div id="collection-manager"></div>
@@ -82,7 +82,7 @@
                     <span data-i18n="card.top_scents">灵魂香调 (Top 3)</span>
                     <span class="info-tip" tabindex="0" aria-label="说明">
                         <span class="info-tip-icon">ⓘ</span>
-                        <span class="info-tip-bubble" data-i18n="card.top_scents_hint">气味名称由你在收藏夹中填写的成分决定。如果希望调整某个气味的出现频次，可以在收藏夹里编辑香水成分（例如把「墨红玫瑰」统一改为「玫瑰」），也可以保留原始名称——完全取决于你想呈现的方式。</span>
+                        <span class="info-tip-bubble" data-i18n="card.top_scents_hint">气味名称由你在收藏夹中填写的成分决定。如果希望调整某个气味的出现频次，可以在收藏夹里编辑已记录的香调（例如把「墨红玫瑰」统一改为「玫瑰」），也可以保留原始名称——完全取决于你想呈现的方式。</span>
                     </span>
                 </h3>
                 <ul class="stat-list" id="stat-top-scents"></ul>
@@ -116,7 +116,7 @@
             </div>
 
             <div style="margin-top: 40px; text-align: center;">
-                 <p style="font-size: 12px; color:#999;" data-i18n="card.generated_by">基于你收藏的香水成分生成</p>
+                 <p style="font-size: 12px; color:#999;" data-i18n="card.generated_by">基于收藏中的香调生成</p>
             </div>
         </div>
         <div class="card-panel-control">
@@ -156,10 +156,10 @@
     <div class="modal-overlay" id="advisor-modal" style="z-index: 1600;">
         <div class="modal-content advisor-modal-content" style="width: 640px; height: 80vh;">
             <div class="modal-header">
-                <span data-i18n="advisor.title">AI 香水顾问</span>
+                <span data-i18n="advisor.title">AI 香氛顾问</span>
                 <button type="button" class="modal-close">&times;</button>
             </div>
-            <div class="advisor-subtitle" data-i18n="advisor.subtitle">基于这一收藏夹的香水、灵魂香调和共现关系回答问题。</div>
+            <div class="advisor-subtitle" data-i18n="advisor.subtitle">根据收藏里的香调和气味组合回答问题。</div>
             <div class="advisor-thread" id="advisor-thread"></div>
             <div class="advisor-suggestions" id="advisor-suggestions"></div>
             <form class="advisor-input-row" id="advisor-form" novalidate>
@@ -201,15 +201,15 @@
 <div class="modal-overlay" id="add-modal">
     <div class="modal-content perfume-modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-header">
-            <span id="modal-title" data-i18n="modal.add_perfume">添加香水</span>
+            <span id="modal-title" data-i18n="modal.add_perfume">添加香水或香氛</span>
             <button class="modal-close">&times;</button>
         </div>
         
         <div class="perfume-modal-body">
             <div class="perfume-fields">
                 <div class="form-group">
-                    <label class="form-label" data-i18n="modal.perfume_name">香水名称</label>
-                    <input type="text" class="form-input" id="input-perfume-name" placeholder="例如：大地、蔚蓝、五号…" data-i18n-placeholder="placeholders.perfume_name">
+                    <label class="form-label" data-i18n="modal.perfume_name">香水或香氛名称</label>
+                    <input type="text" class="form-input" id="input-perfume-name" placeholder="例如：大地、栀子花扩香…" data-i18n-placeholder="placeholders.perfume_name">
                 </div>
                 <div class="form-group">
                     <label class="form-label" data-i18n="modal.brand">品牌</label>
@@ -220,7 +220,7 @@
             <div class="ai-lookup-row">
                 <button type="button" class="btn-primary ai-lookup-btn" id="btn-ai-lookup-notes" data-i18n="modal.ai_lookup">✨ AI 自动识别成分</button>
                 <button type="button" class="btn-outline ai-lookup-clear" id="btn-clear-notes" data-i18n="modal.clear_notes">一键清空</button>
-                <span class="ai-lookup-hint" id="ai-lookup-hint" data-i18n="modal.ai_lookup_hint">填好香水名称和品牌后，由 Spark-x2.6-4b 识别前、中、后调，确认后可修改。</span>
+                <span class="ai-lookup-hint" id="ai-lookup-hint" data-i18n="modal.ai_lookup_hint">填写名称和品牌后，可用 Spark-X2.6-4B 查找公开的香调资料，核对后再填入。</span>
             </div>
 
             <div class="tabs">
@@ -294,14 +294,14 @@
                 <span class="sharing-option-mark" aria-hidden="true"></span>
                 <span class="sharing-option-copy">
                     <span class="sharing-option-title">仅分享气味名片</span>
-                    <span class="sharing-option-description">展示名片、香味统计和气味关系，不公开完整香水清单。</span>
+                    <span class="sharing-option-description">展示名片、香味统计和气味关系，不公开完整收藏清单。</span>
                 </span>
             </button>
             <button type="button" class="sharing-option" data-share-scope="collection" role="radio" aria-checked="false">
                 <span class="sharing-option-mark" aria-hidden="true"></span>
                 <span class="sharing-option-copy">
                     <span class="sharing-option-title">分享名片和收藏夹</span>
-                    <span class="sharing-option-description">其他人还可以查看完整香水清单。</span>
+                    <span class="sharing-option-description">其他人还可以查看完整收藏清单。</span>
                 </span>
             </button>
         </div>

@@ -647,6 +647,7 @@ class ScentMateApp {
         const t = this.getTranslation();
         document.documentElement.lang = this.state.currentLang;
         document.title = t.page_title;
+        document.querySelector('meta[name=description]').content = t.page_description;
         document.querySelectorAll('[data-i18n]').forEach(el => {
             const keys = el.getAttribute('data-i18n').split('.');
             let value = t;
@@ -827,20 +828,20 @@ class ScentMateApp {
         const isEn = this.state.currentLang === 'en';
         const perfumes = missingPerfumes(sources, this.getAllOwnedPerfumes());
         if (!perfumes.length) {
-            this.showToast(isEn ? 'No missing perfumes found.' : '没有发现待补入的香水。', 'info');
+            this.showToast(isEn ? 'No new fragrance entries found.' : '没有发现待补入的香氛记录。', 'info');
             return;
         }
         const preview = perfumes.slice(0, 5).map(p => p.name).join('、');
         const account = this.currentUser.email || this.currentUser.displayName;
-        if (!confirm(isEn ? `Add ${perfumes.length} perfumes from ${label} to a private folder for ${account}?\n${preview}`
-            : `从「${label}」向 ${account} 的新私密收藏夹补入 ${perfumes.length} 条香水？\n${preview}`)) return;
+        if (!confirm(isEn ? `Add ${perfumes.length} fragrance records from ${label} to a private folder for ${account}?\n${preview}`
+            : `从「${label}」向 ${account} 的新私密收藏夹补入 ${perfumes.length} 条香氛记录？\n${preview}`)) return;
         const previous = this.getOwnedCollections();
         const activeCollectionId = this.state.activeCollectionId;
-        const restored = createCollection({ name: isEn ? 'Recovered perfumes' : '恢复的香水', perfumes });
+        const restored = createCollection({ name: isEn ? 'Recovered fragrances' : '恢复的香氛', perfumes });
         const next = [...previous, restored];
         this.setOwnedCollections(next, { activeCollectionId: restored.id });
         if (await this.persist()) {
-            this.showToast(isEn ? 'Recovery saved.' : '已保存恢复的香水。', 'success');
+            this.showToast(isEn ? 'Recovery saved.' : '已保存恢复的香氛记录。', 'success');
         } else if (this.getOwnedCollections() === next) {
             this.setOwnedCollections(previous, { activeCollectionId });
         }
@@ -884,7 +885,7 @@ class ScentMateApp {
                 <div class="collection-folder-row">
                     ${tabs}
                     <button class="btn-secondary collection-small-btn" id="btn-collection-create" type="button">${isEn ? '+ New collection' : '+ 新建收藏夹'}</button>
-                    ${this.currentUser ? `<button class="btn-secondary collection-small-btn" id="btn-import-inventory">${isEn ? 'Import inventory' : '导入香水清单'}</button>
+                    ${this.currentUser ? `<button class="btn-secondary collection-small-btn" id="btn-import-inventory">${isEn ? 'Import inventory' : '导入香氛清单'}</button>
                         <input type="file" id="inventory-file" accept=".md,.json" hidden>` : ''}
                 </div>
                 <div class="collection-toolbar-row">
@@ -1046,8 +1047,8 @@ class ScentMateApp {
         const isEn = this.state.currentLang === 'en';
         const descriptions = {
             private: isEn ? 'Only you can see this collection.' : '仅自己可见，收藏夹始终保存在你的账户中。',
-            card: isEn ? 'Share the scent card and stats. The perfume list stays private.' : '别人能看到气味名片和统计，看不到完整香水清单。',
-            collection: isEn ? 'Share the scent card and the complete perfume list.' : '别人能看到气味名片和完整香水清单。'
+            card: isEn ? 'Share the scent card and stats. The fragrance list stays private.' : '别人能看到气味名片和统计，看不到完整收藏清单。',
+            collection: isEn ? 'Share the scent card and the complete fragrance list.' : '别人能看到气味名片和完整收藏清单。'
         };
         return descriptions[scope] || descriptions.private;
     }
@@ -1079,8 +1080,8 @@ class ScentMateApp {
             intro: 'Your collection is always saved to your account. A public copy is created only after you confirm publishing.',
             label: 'Sharing',
             private: { title: 'Private', description: 'Only you can see it. The collection still syncs to your account.' },
-            card: { title: 'Scent card only', description: 'Share the scent card, stats and note relationships without the full perfume list.' },
-            collection: { title: 'Card and collection', description: 'Others can also open the complete perfume list.' },
+            card: { title: 'Scent card only', description: 'Share the scent card, stats and note relationships without the full fragrance list.' },
+            collection: { title: 'Card and collection', description: 'Others can also open the complete fragrance list.' },
             cancel: 'Cancel',
             save: 'Save as private',
             publish: 'Confirm and publish'
@@ -1088,8 +1089,8 @@ class ScentMateApp {
             intro: '收藏内容始终保存在你的账户中。确认发布后，才会生成其他人可见的社区副本。',
             label: '正在设置',
             private: { title: '私密', description: '仅自己可见，收藏夹仍会同步到你的账户。' },
-            card: { title: '仅分享气味名片', description: '展示名片、香味统计和气味关系，不公开完整香水清单。' },
-            collection: { title: '分享名片和收藏夹', description: '其他人还可以查看完整香水清单。' },
+            card: { title: '仅分享气味名片', description: '展示名片、香味统计和气味关系，不公开完整收藏清单。' },
+            collection: { title: '分享名片和收藏夹', description: '其他人还可以查看完整收藏清单。' },
             cancel: '取消',
             save: '确认设为私密',
             publish: '确认发布'
@@ -1187,7 +1188,7 @@ class ScentMateApp {
         if (!activeCollection) return;
 
         if (!activeCollection.perfumes || activeCollection.perfumes.length === 0) {
-            this.showToast(isEn ? 'Add perfumes before using AI naming' : '先往收藏夹里添加香水，再生成 AI 名称', 'info');
+            this.showToast(isEn ? 'Add a fragrance before using AI naming' : '先往收藏夹里添加香水或香氛，再生成 AI 名称', 'info');
             return;
         }
 
@@ -1313,7 +1314,7 @@ class ScentMateApp {
 
     async deletePerfume(id) {
         const isEn = this.state.currentLang === 'en';
-        if (!this.requireLogin(isEn ? 'Please sign in to delete perfumes' : '请先登录再删除香水')) return;
+        if (!this.requireLogin(isEn ? 'Please sign in to delete a fragrance entry' : '请先登录再删除香氛记录')) return;
         const t = this.getTranslation();
         if (!confirm(t.collection.delete_confirm)) return;
         const activeCollection = this.getActiveOwnedCollection();
@@ -1330,7 +1331,7 @@ class ScentMateApp {
 
     openAddModal(id = null) {
         const isEn = this.state.currentLang === 'en';
-        if (!this.requireLogin(isEn ? 'Please sign in to add perfumes' : '请先登录再添加香水')) return;
+        if (!this.requireLogin(isEn ? 'Please sign in to add a fragrance' : '请先登录再添加香水或香氛')) return;
         const t = this.getTranslation();
         this.perfumeForm?.imageController?.abort();
         this.perfumeForm = {};
@@ -1472,7 +1473,7 @@ class ScentMateApp {
 
     applyAiCorrections(originalName, originalBrand, canonicalName, canonicalBrand) {
         const isEn = this.state.currentLang === 'en';
-        const labelName = isEn ? 'perfume name' : '香水名';
+        const labelName = isEn ? 'fragrance name' : '香氛名称';
         const labelBrand = isEn ? 'brand' : '品牌';
         const corrections = [];
         const shouldReplace = (orig, canonical) => {

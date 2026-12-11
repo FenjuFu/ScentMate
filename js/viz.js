@@ -67,7 +67,7 @@ export class ScentVisualization {
         if (data.nodes.length === 0) {
             const empty = document.createElement('div');
             empty.style.cssText = 'text-align:center; padding-top:100px; color:#999;';
-            empty.textContent = this.app.state.currentLang === 'en' ? 'Add a perfume first' : '请先添加香水';
+            empty.textContent = this.app.state.currentLang === 'en' ? 'Add a fragrance first' : '请先添加香水或香氛';
             container.appendChild(empty);
             return;
         }
@@ -245,7 +245,7 @@ export class ScentVisualization {
         }).join('');
 
         document.getElementById('stat-overview').innerHTML = `
-            <li><span data-i18n="card.perfumes">${t.perfumes}</span> <span class="stat-val">${perfumeCount} ${t.bottles}</span></li>
+            <li><span data-i18n="card.perfumes">${t.perfumes}</span> <span class="stat-val">${perfumeCount}${t.bottles ? ` ${t.bottles}` : ''}</span></li>
             <li><span data-i18n="card.scents">${t.scents}</span> <span class="stat-val">${data.nodes.length} ${t.types}</span></li>
         `;
 
